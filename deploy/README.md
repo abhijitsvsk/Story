@@ -14,7 +14,7 @@ The staging rehearsal uses a single owner, a private database, a synthetic PKA e
 
 Set the same random secret of at least 32 ASCII characters as `STORY_WORKER_TOKEN` on Story and on the Cloudflare Worker. Set `STORY_PUBLIC_ORIGIN` on the Worker. Deploy `deploy/scheduler/wrangler.jsonc` on the Free plan. It schedules a tick every 30 minutes and has no public worker URL. [Cloudflare cron triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) · [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 
-Each authenticated tick advances due analysis, the optional approved free generation queue, and Telegram delivery. Keep schedule frequency and quotas within the verified account limits. The hosting cold start adds latency. Stop the schedule if account limits or billing status change.
+Each authenticated tick advances due analysis, the optional approved free generation queue, and Telegram delivery. The Worker waits for a successful JSON health check before sending a single authenticated tick. A Render Free cold start can delay delivery. Cloudflare Workers Logs records scheduler failures. Keep the schedule within the verified account limits, and stop it if account limits or billing status change.
 
 ## Connect the private Telegram bot
 
