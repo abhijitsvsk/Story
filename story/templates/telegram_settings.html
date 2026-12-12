@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Telegram review · Story{% endblock %}
+{% block content %}
+<h1>Telegram review</h1>
+<section class="card">
+  <p>{{ 'Private chat linked.' if state.linked else 'Pair a private chat to receive Story updates.' }}</p>
+  <form method="post" action="/telegram/pair">
+    <button type="submit">Create a pairing code</button>
+  </form>
+  {% if code %}
+  <p><a href="https://t.me/{{ username }}?start={{ code }}" rel="noreferrer">Open the private bot chat</a> and press Start. The code expires after five minutes.</p>
+  {% endif %}
+  {% if state.linked %}
+  <form method="post" action="/telegram/unlink"><button class="btn-secondary">Unlink Telegram</button></form>
+  {% endif %}
+</section>
+{% if state.linked %}
+<section class="card">
+  <h2>Project permissions</h2>
+  {% if state.delivery_issues %}
+  <p class="notice notice-warn" role="status">Delivery could not be confirmed for {{ state.delivery_issues }} Telegram updates. Review the affected projects in Story.</p>
+  {% endif %}
+  <p>Allow previews only for projects whose draft text you can share through Telegram.</p>
+  {% for project in projects %}
+  {% set granted = state.projects.get(project.project_id) %}
+  <form method="post" action="/telegram/consent" class="inline-form">
+    <input type="hidden" name="project_id" value="{{ project.project_id }}">
+    <label>{{ project.project_name }}
+      <select name="mode">
+        <option value="off" {% if granted is none %}selected{% endif %}>Off</option>
+        <option value="notify" {% if granted is sameas false %}selected{% endif %}>Notifications only</option>
+        <option value="preview" {% if granted is sameas true %}selected{% endif %}>Allow draft text and review actions</option>
+      </select>
+    </label>
+    <button type="submit">Save permission</button>
+  </form>
+  {% else %}
+  <p>Import a project to select its Telegram permissions.</p>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

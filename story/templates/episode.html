@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}{{ episode.title }} — Episode — Story{% endblock %}
+
+{% block content %}
+<p class="muted">
+  <a href="/">Projects</a> /
+  <a href="/projects/{{ episode.project_id }}">{{ episode.project_name }}</a> /
+  <a href="/projects/{{ episode.project_id }}/analysis">Analysis</a> /
+  Episode
+</p>
+
+<h1>{{ episode.title }}</h1>
+
+<section class="card">
+  <div class="event-meta">
+    <span class="badge">{{ episode.episode_type }}</span>
+    {% if episode.is_subagent %}
+      <span class="badge badge-subagent">Subagent</span>
+    {% else %}
+      <span class="badge badge-parent">Parent</span>
+    {% endif %}
+    <span><strong>Confidence:</strong> {{ episode.classification_confidence }}</span>
+    <span><strong>Events:</strong> {{ episode.event_count }}</span>
+    <span><strong>Sequences:</strong> #{{ episode.first_sequence_number }}–#{{ episode.last_sequence_number }}</span>
+    <span><strong>Segmentation:</strong> <span class="mono">{{ episode.segmentation_reason }}</span></span>
+  </div>
+  <p class="muted">
+    <strong>Conversation:</strong>
+    <a href="/conversations/{{ episode.conversation_id }}">{{ episode.conversation_title or episode.conversation_id }}</a>
+    | <strong>Timestamps:</strong>
+    <span class="mono">
+      {% if episode.timestamp_known %}
+        {{ episode.start_timestamp }} → {{ episode.end_timestamp }}
+      {% else %}
+        Unknown date
+      {% endif %}
+    </span>
+  </p>
+</section>
+
+<div class="pagination">
+  <span class="muted">Page {{ episode.page }} of {{ episode.total_pages }} ({{ episode.total_events }} classified events)</span>
+  <div>
+    {% if episode.page > 1 %}
+      <a class="btn btn-secondary" href="/episodes/{{ episode.episode_id }}?page={{ episode.page - 1 }}&page_size={{ episode.page_size }}">← Previous</a>
+    {% endif %}
+    {% if episode.page < episode.total_pages %}
+      <a class="btn btn-secondary" href="/episodes/{{ episode.episode_id }}?page={{ episode.page + 1 }}&page_size={{ episode.page_size }}">Next →</a>
+    {% endif %}
+  </div>
+</div>
+
+{% for ev in episode.work_events %}
+  <article class="event-card {% if ev.is_ambiguous %}event-ambiguous{% else %}event-role-{{ ev.original_role }}{% endif %}">
+    <div class="event-meta">
+      <strong>#{{ ev.sequence_number }}</strong>
+      <span class="badge">{{ ev.category }}</span>
+      {% if ev.inferred_subtype %}
+        <span class="badge badge-warn">inferred: {{ ev.inferred_subtype }}</span>
+      {% endif %}
+      <span class="badge">evidence: {{ ev.evidence_type }}</span>
+      <span class="badge">original: {{ ev.original_type }} / {{ ev.original_role }} / {{ ev.original_content_type }}</span>
+      <span class="badge {% if ev.classification_confidence != 'high' %}badge-warn{% endif %}">
+        confidence: {{ ev.classification_confidence }}
+      </span>
+      <span class="mono muted">{{ ev.timestamp or 'no timestamp' }}</span>
+    </div>
+    <p class="muted">{{ ev.classification_reason }}</p>
+    {% if ev.content is not none %}
+      <pre class="content-box">{{ ev.content | pretty_json }}</pre>
+    {% endif %}
+    {% if ev.tool_calls %}
+      <details {% if ev.content is none %}open{% endif %}>
+        <summary><strong>Tool Calls ({{ ev.tool_calls|length }})</strong></summary>
+        <pre class="content-box">{{ ev.tool_calls | pretty_json }}</pre>
+      </details>
+    {% endif %}
+    <div class="mono muted">source: {{ ev.source_reference }} | event_id: {{ ev.source_event_id }}</div>
+  </article>
+{% endfor %}
+{% endblock %}

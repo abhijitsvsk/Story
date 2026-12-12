@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}{{ conversation.title or conversation.conversation_id }} — Story{% endblock %}
+
+{% block content %}
+<p class="muted">
+  <a href="/">Projects</a> /
+  <a href="/projects/{{ conversation.project_id }}">{{ conversation.project_name }}</a>
+</p>
+
+<h1>{{ conversation.title if conversation.title else '(Untitled subagent session)' if conversation.is_subagent else '(Untitled conversation)' }}</h1>
+
+<section class="card">
+  <div class="event-meta">
+    <span class="mono">{{ conversation.conversation_id }}</span>
+    {% if conversation.is_subagent %}
+      <span class="badge badge-subagent">Subagent</span>
+    {% else %}
+      <span class="badge badge-parent">Parent</span>
+    {% endif %}
+    <span><strong>Events:</strong> {{ conversation.event_count }}</span>
+    <span><strong>Range:</strong> <span class="mono">{{ conversation.first_timestamp or '—' }}</span> → <span class="mono">{{ conversation.last_timestamp or '—' }}</span></span>
+  </div>
+
+  {% if conversation.parent %}
+    <p class="muted">
+      <strong>Parent conversation:</strong>
+      <a href="/conversations/{{ conversation.parent.conversation_id }}">
+        {{ conversation.parent.title or conversation.parent.conversation_id }}
+      </a>
+      (<span class="mono">{{ conversation.parent.conversation_id }}</span>)
+    </p>
+  {% endif %}
+
+  {% if conversation.children %}
+    <p class="muted"><strong>Subagent conversations ({{ conversation.children|length }}):</strong></p>
+    <ul>
+      {% for child in conversation.children %}
+        <li>
+          <a href="/conversations/{{ child.conversation_id }}" class="mono">{{ child.conversation_id }}</a>
+          — {{ child.event_count }} events
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if conversation.artifacts %}
+    <details>
+      <summary><strong>Session Artifacts ({{ conversation.artifacts|length }})</strong></summary>
+      <ul>
+        {% for art in conversation.artifacts %}
+          <li class="mono">{{ art.rel_path }} ({{ art.size_bytes }} B, sha256: {{ art.sha256[:12] }}…)</li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+</section>
+
+<div class="notice notice-warn">
+  <strong>Source Record Notice:</strong> Events below are raw imported transcript records. Assistant claims, tool outputs, and ambiguous/generic events are unverified and must not be treated as independently verified facts.
+</div>
+
+<div class="pagination">
+  <span class="muted">
+    Showing page {{ timeline.page }} of {{ timeline.total_pages }} ({{ timeline.total }} total events)
+  </span>
+  <div>
+    {% if timeline.page > 1 %}
+      <a class="btn btn-secondary" href="/conversations/{{ conversation.conversation_id }}?page={{ timeline.page - 1 }}&page_size={{ timeline.page_size }}">← Previous</a>
+    {% endif %}
+    {% if timeline.page < timeline.total_pages %}
+      <a class="btn btn-secondary" href="/conversations/{{ conversation.conversation_id }}?page={{ timeline.page + 1 }}&page_size={{ timeline.page_size }}">Next →</a>
+    {% endif %}
+  </div>
+</div>
+
+{% for ev in timeline.events %}
+  <article class="event-card event-role-{{ ev.role }} {% if ev.is_ambiguous %}event-ambiguous{% endif %}">
+    <div class="event-meta">
+      <strong>#{{ ev.sequence_number }}</strong>
+      <span class="badge">{{ ev.role }}</span>
+      <span class="badge">{{ ev.original_type }}</span>
+      <span class="badge">{{ ev.content_type }}</span>
+      {% if ev.classification_confidence %}
+        <span class="badge {% if ev.classification_confidence != 'high' %}badge-warn{% endif %}">
+          confidence: {{ ev.classification_confidence }}
+        </span>
+      {% endif %}
+      {% if ev.is_ambiguous %}
+        <span class="badge badge-warn">Ambiguous / Review Needed</span>
+      {% endif %}
+      {% for w in ev.warnings %}
+        <span class="badge badge-err">{{ w }}</span>
+      {% endfor %}
+      <span class="mono muted">
+        {% if ev.timestamp %}{{ ev.timestamp }}{% else %}no timestamp{% endif %}
+        {% if ev.timestamp_source %}({{ ev.timestamp_source }}){% endif %}
+      </span>
+    </div>
+
+    {% if ev.content is not none %}
+      <pre class="content-box">{{ ev.content | pretty_json }}</pre>
+    {% endif %}
+
+    {% if ev.tool_calls %}
+      <details {% if ev.content is none %}open{% endif %}>
+        <summary><strong>Tool Calls ({{ ev.tool_calls|length }})</strong></summary>
+        <pre class="content-box">{{ ev.tool_calls | pretty_json }}</pre>
+      </details>
+    {% endif %}
+
+    <div class="mono muted" style="margin-top: 0.4rem;">
+      source: {{ ev.source_reference }} | event_id: {{ ev.event_id }}
+    </div>
+  </article>
+{% endfor %}
+
+<div class="pagination">
+  <span class="muted">
+    Page {{ timeline.page }} of {{ timeline.total_pages }}
+  </span>
+  <div>
+    {% if timeline.page > 1 %}
+      <a class="btn btn-secondary" href="/conversations/{{ conversation.conversation_id }}?page={{ timeline.page - 1 }}&page_size={{ timeline.page_size }}">← Previous</a>
+    {% endif %}
+    {% if timeline.page < timeline.total_pages %}
+      <a class="btn btn-secondary" href="/conversations/{{ conversation.conversation_id }}?page={{ timeline.page + 1 }}&page_size={{ timeline.page_size }}">Next →</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

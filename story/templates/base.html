@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Story{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Story — Local Project Explorer</a>
+    <nav>
+      <a href="/">Projects</a>
+      {% if request.state.story_actor %}
+      {% if request.app.state.telegram_enabled %}<a href="/telegram">Telegram</a>{% endif %}
+      <form action="/sign-out" method="post"><button type="submit" class="btn-secondary">Sign out</button></form>
+      {% endif %}
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

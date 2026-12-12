@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}{{ candidate.title }} — Evidence Viewer — Story{% endblock %}
+
+{% block content %}
+<p class="muted">
+  <a href="/">Projects</a> /
+  <a href="/projects/{{ candidate.project_id }}">{{ candidate.project_name }}</a> /
+  <a href="/projects/{{ candidate.project_id }}/analysis">Analysis</a> /
+  Candidate Evidence
+</p>
+
+<h1>{{ candidate.title }}</h1>
+
+<section class="card">
+  <div class="event-meta">
+    <span class="badge">{{ candidate.candidate_type }}</span>
+    <span class="badge {% if candidate.claim_status == 'SUPPORTED' %}badge-ok{% elif candidate.claim_status == 'UNRESOLVED' %}badge-err{% else %}badge-warn{% endif %}">
+      {{ candidate.claim_status }}
+    </span>
+    <span class="badge">confidence: {{ candidate.confidence }}</span>
+    <span class="badge">review: {{ candidate.review_status }}</span>
+    <span class="mono muted">version: {{ candidate.analysis_version }}</span>
+  </div>
+  <p>{{ candidate.summary }}</p>
+  <div class="mono muted">
+    Time Period: {{ candidate.start_timestamp or 'Unknown date' }} → {{ candidate.end_timestamp or 'Unknown date' }}
+  </div>
+  {% if candidate.claim_status != 'UNRESOLVED' %}
+    <div style="margin-top: 0.75rem;">
+      <a class="btn" href="/projects/{{ candidate.project_id }}/drafts?candidate_id={{ candidate.candidate_id }}">Preview &amp; Generate Draft</a>
+    </div>
+  {% else %}
+    <p class="muted" style="margin-top: 0.5rem;"><em>UNRESOLVED candidates are excluded from draft generation (inspection only).</em></p>
+  {% endif %}
+
+  {% if candidate.unresolved_questions %}
+    <div class="notice notice-warn" style="margin-top: 0.75rem;">
+      <strong>Unresolved Questions / Verification Gaps:</strong>
+      <ul>
+        {% for q in candidate.unresolved_questions %}
+          <li>{{ q }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+</section>
+
+<div class="notice notice-warn">
+  <strong>Evidence Provenance:</strong> Every item below links directly to its original PKA conversation event. Transcript records (including assistant claims and tool outputs) are marked <code>unverified</code> unless backed by an independent verification record.
+</div>
+
+<h2>Supporting Evidence ({{ candidate.evidence_references|length }})</h2>
+
+{% for ev in candidate.evidence_references %}
+  <article class="event-card {% if ev.is_ambiguous %}event-ambiguous{% else %}event-role-{{ ev.original_role or 'system' }}{% endif %}">
+    <div class="event-meta">
+      <strong>Seq #{{ ev.sequence_number }}</strong>
+      <span class="badge">{{ ev.support_role }}</span>
+      <span class="badge">{{ ev.evidence_type }}</span>
+      <span class="badge {% if ev.is_verified %}badge-ok{% else %}badge-warn{% endif %}">
+        {% if ev.is_verified %}verified{% else %}unverified transcript record{% endif %}
+      </span>
+      {% if ev.is_subagent %}
+        <span class="badge badge-subagent">Subagent</span>
+      {% else %}
+        <span class="badge badge-parent">Parent</span>
+      {% endif %}
+      <span class="badge">original: {{ ev.original_type }} / {{ ev.original_role }}</span>
+      <span class="badge">analytical: {{ ev.work_category }}</span>
+      {% if ev.inferred_subtype %}
+        <span class="badge badge-warn">inferred: {{ ev.inferred_subtype }}</span>
+      {% endif %}
+      <span class="mono muted">{{ ev.timestamp or 'no timestamp' }} ({{ ev.timestamp_source or 'unknown' }})</span>
+    </div>
+
+    <p class="muted">
+      <strong>Conversation:</strong>
+      <a href="/conversations/{{ ev.conversation_id }}">{{ ev.conversation_title or ev.conversation_id }}</a>
+      {% if ev.episode_id %}
+        | <strong>Episode:</strong>
+        <a class="mono" href="/episodes/{{ ev.episode_id }}">{{ ev.episode_id }}</a>
+      {% endif %}
+    </p>
+
+    <p><strong>Claim / Record Summary:</strong> {{ ev.claim_text }}</p>
+
+    {% if ev.content is not none %}
+      <details>
+        <summary><strong>Original Event Content</strong></summary>
+        <pre class="content-box">{{ ev.content | pretty_json }}</pre>
+      </details>
+    {% endif %}
+
+    {% if ev.tool_calls %}
+      <details>
+        <summary><strong>Original Tool Calls ({{ ev.tool_calls|length }})</strong></summary>
+        <pre class="content-box">{{ ev.tool_calls | pretty_json }}</pre>
+      </details>
+    {% endif %}
+
+    <div class="mono muted" style="margin-top: 0.4rem;">
+      source_reference: {{ ev.source_reference }} | event_id: {{ ev.source_event_id }}
+    </div>
+  </article>
+{% endfor %}
+{% endblock %}

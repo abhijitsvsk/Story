@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Story{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Sign in to Story</h1>
+  {% if error %}<p class="notice notice-err" role="alert">{{ error }}</p>{% endif %}
+  {% if code_sent %}<p role="status">Check your email for a sign-in code if this is the owner address.</p>{% endif %}
+  <form action="/sign-in" method="post">
+    <input type="hidden" name="next" value="{{ next_path }}">
+    {% if neon_auth %}
+    <label>Owner email <input type="email" name="email" value="{{ email }}" autocomplete="username" maxlength="254" required></label>
+    {% if enter_code %}
+    <label>Sign-in code <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+    <button type="submit">Sign in</button>
+    <button type="submit" name="action" value="send-code" formnovalidate>Send a new code</button>
+    {% else %}
+    <button type="submit" name="action" value="send-code">Email a sign-in code</button>
+    {% endif %}
+    {% else %}
+    <label>Owner passphrase <input type="password" name="password" autocomplete="current-password" maxlength="1024" required></label>
+    <button type="submit">Sign in</button>
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

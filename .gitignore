@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Local SQLite databases & data
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Exports & sensitive conversation data
+exports/
+*.jsonl
+*.env
+.env.*
+!.env.example
+
+# Local project history and review notes are kept outside the public source tree.
+/AGENTS.md
+/PHASE_*.md
+/STORY_*.md
+/docs/
+/research/
+/.agents/
+/.codex/
+/.aws/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

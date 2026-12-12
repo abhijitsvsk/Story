@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Projects — Story{% endblock %}
+
+{% block content %}
+<h1>Project Dashboard</h1>
+
+<section class="card">
+  <h2>Import PKA Content Export</h2>
+  {% if request.state.story_actor %}
+  <p class="muted">Upload a ZIP with <code>manifest.json</code> and <code>sessions</code> at its root.</p>
+  <form class="inline-form" method="post" action="/import-zip" enctype="multipart/form-data">
+    <label>Export ZIP <input type="file" name="archive" accept=".zip,application/zip" required></label>
+    <button type="submit">Import Project</button>
+  </form>
+  {% else %}
+  <p class="muted">Provide a local directory path containing a validated PKA <code>manifest.json</code> and <code>sessions/*.jsonl</code>.</p>
+  <form class="inline-form" method="post" action="/import">
+    <input type="text" name="export_path" placeholder="e.g. path/to/project-export" value="{{ export_path_value }}" required>
+    <button type="submit">Import Project</button>
+  </form>
+  {% endif %}
+
+  {% if import_error %}<p class="notice notice-err" role="alert">{{ import_error }}</p>{% endif %}
+  {% if import_result %}
+    {% if import_result.status == 'SUCCESS' %}
+      <div class="notice notice-ok" style="margin-top: 0.85rem;">
+        <strong>Import succeeded</strong> for <code>{{ import_result.project_id }}</code>:
+        {{ import_result.conversation_count }} conversations ({{ import_result.parent_count }} parent, {{ import_result.subagent_count }} subagent),
+        {{ import_result.event_count }} events, {{ import_result.artifact_count }} artifacts.
+      </div>
+    {% elif import_result.status == 'SKIPPED_UNCHANGED' %}
+      <div class="notice notice-warn" style="margin-top: 0.85rem;">
+        <strong>Skipped unchanged</strong> for <code>{{ import_result.project_id }}</code>: {{ import_result.message }}
+      </div>
+    {% else %}
+      <div class="notice notice-err" style="margin-top: 0.85rem;">
+        <strong>Import failed</strong> ({{ import_result.project_id }}): {{ import_result.message }}
+        {% if import_result.issues %}
+          <ul>
+            {% for issue in import_result.issues %}
+              <li><code>{{ issue.code }}</code> — {{ issue.message }} {% if issue.location %}<span class="muted">({{ issue.location }})</span>{% endif %}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Imported Projects</h2>
+  {% if projects %}
+    <table>
+      <thead>
+        <tr>
+          <th>Project</th>
+          <th>Import Date</th>
+          <th>Conversations</th>
+          <th>Parent / Subagent</th>
+          <th>Events</th>
+          <th>Artifacts</th>
+          <th>Latest Activity</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in projects %}
+          <tr>
+            <td>
+              <a href="/projects/{{ p.project_id }}"><strong>{{ p.project_name }}</strong></a>
+              <div class="mono muted">{{ p.project_id }}</div>
+            </td>
+            <td class="mono">{{ p.latest_imported_at or '—' }}</td>
+            <td>{{ p.conversation_count }}</td>
+            <td>{{ p.parent_count }} / {{ p.subagent_count }}</td>
+            <td>{{ p.event_count }}</td>
+            <td>{{ p.artifact_count }}</td>
+            <td class="mono">{{ p.latest_activity or '—' }}</td>
+            <td>
+              <span class="badge {% if p.latest_import_status == 'SUCCESS' %}badge-ok{% else %}badge-err{% endif %}">
+                {{ p.latest_import_status }}
+              </span>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">No projects imported yet. Use the form above or <code>python -m story import &lt;export_dir&gt;</code>.</p>
+  {% endif %}
+</section>
+
+{% if import_runs %}
+<section class="card">
+  <h2>Recent Import Runs</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Project</th>
+        <th>Status</th>
+        <th>Imported At</th>
+        <th>Conversations</th>
+        <th>Events</th>
+        <th>Manifest SHA-256</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in import_runs %}
+        <tr>
+          <td>#{{ run.id }}</td>
+          <td class="mono">{{ run.project_id }}</td>
+          <td>
+            <span class="badge {% if run.status == 'SUCCESS' %}badge-ok{% elif run.status == 'SKIPPED_UNCHANGED' %}badge-warn{% else %}badge-err{% endif %}">
+              {{ run.status }}
+            </span>
+          </td>
+          <td class="mono">{{ run.imported_at }}</td>
+          <td>{{ run.conversation_count }}</td>
+          <td>{{ run.event_count }}</td>
+          <td class="mono">{{ (run.manifest_sha256 or '—')[:16] }}{% if run.manifest_sha256 %}…{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

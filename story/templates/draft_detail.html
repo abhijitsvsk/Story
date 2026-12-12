@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}Draft {{ draft.draft_id }} — Story{% endblock %}
+
+{% block content %}
+<p class="muted">
+  <a href="/">Projects</a> /
+  <a href="/projects/{{ draft.project_id }}">{{ draft.project_name }}</a> /
+  <a href="/projects/{{ draft.project_id }}/drafts">Drafts</a> /
+  {{ draft.draft_id }}
+</p>
+
+<h1>Draft Review — <span class="badge">{{ draft.platform }}</span> v{{ draft.current_version_number }}</h1>
+
+{% if error_message %}
+  <div class="notice notice-err">{{ error_message }}</div>
+{% endif %}
+
+{% set cv = draft.current_version %}
+<section class="card">
+  <div class="event-meta">
+    <span><strong>Status:</strong>
+      <span class="badge {% if draft.status == 'approved' %}badge-ok{% elif draft.status == 'rejected' %}badge-err{% else %}badge-warn{% endif %}">
+        {{ draft.status }}
+      </span>
+    </span>
+    <span><strong>Mode:</strong> <span class="badge">{{ draft.storytelling_mode }}</span></span>
+    <span><strong>Source Candidate:</strong> {% if draft.candidate_available %}<a href="/candidates/{{ draft.candidate_id }}">{{ draft.candidate_title }}</a> (<span class="badge">{{ draft.candidate_claim_status }}</span>){% else %}{{ draft.candidate_id }} (unavailable in current analysis){% endif %}</span>
+    <span class="mono muted">hash: {{ cv.content_hash[:16] }}…</span>
+  </div>
+
+  {% if cv.claim_validation.warnings or not cv.platform_validation.valid %}
+    <div class="notice notice-warn" style="margin-top: 0.75rem;">
+      <strong>Validation Warnings:</strong>
+      <ul>
+        {% for w in cv.claim_validation.warnings %}
+          <li>{{ w }}</li>
+        {% endfor %}
+        {% for err in cv.platform_validation.errors %}
+          <li>Platform error: {{ err }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <h3>Title / Hook</h3>
+  <pre class="content-box" id="draft-title-box">{{ cv.title_or_hook }}</pre>
+
+  <h3>Body</h3>
+  <pre class="content-box" id="draft-body-box">{{ cv.body_text }}</pre>
+
+  <div class="event-meta" style="margin-top: 0.5rem;">
+    {% if draft.platform == 'x' %}
+      <span><strong>X Weighted Chars:</strong> {{ cv.platform_validation.weighted_char_count }} / {{ cv.platform_validation.limit }}</span>
+    {% elif draft.platform == 'reddit' %}
+      <span><strong>Title:</strong> {{ cv.platform_validation.title_char_count }}/300</span>
+      <span><strong>Body:</strong> {{ cv.platform_validation.body_char_count }} chars</span>
+    {% else %}
+      <span><strong>Discord Chars:</strong> {{ cv.platform_validation.char_count }} / {{ cv.platform_validation.limit }}</span>
+    {% endif %}
+    <span class="badge {% if cv.platform_validation.valid %}badge-ok{% else %}badge-err{% endif %}">
+      {% if cv.platform_validation.valid %}Platform Valid{% else %}Platform Invalid{% endif %}
+    </span>
+    <button type="button" class="btn-secondary" onclick="copyApprovedDraft()">Copy Content for Manual Publishing</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Factual Claims &amp; Evidence Validation</h2>
+  {% if cv.claim_validation.validated_claims %}
+    <table>
+      <thead>
+        <tr>
+          <th>Claim</th>
+          <th>Supporting Evidence IDs</th>
+          <th>Validation Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in cv.claim_validation.validated_claims %}
+          <tr>
+            <td>{{ c.claim }}</td>
+            <td class="mono">{{ c.supporting_evidence_ids | join(', ') if c.supporting_evidence_ids else '—' }}</td>
+            <td>
+              <span class="badge {% if c.validation_status == 'supported' %}badge-ok{% elif c.validation_status == 'unsupported' %}badge-err{% else %}badge-warn{% endif %}">
+                {{ c.validation_status }}
+              </span>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">No structured factual claims recorded on this version.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Human Review (Applies to Exact Content Hash <code>{{ cv.content_hash[:12] }}…</code>)</h2>
+  <form method="post" action="/drafts/{{ draft.draft_id }}/review">
+    <input type="hidden" name="expected_content_hash" value="{{ cv.content_hash }}">
+    <div style="margin-bottom: 0.5rem;">
+      <input type="text" name="notes" placeholder="Optional review notes" style="width: 100%;">
+    </div>
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+      <button type="submit" name="decision" value="approved">Approve Exact Version</button>
+      <button type="submit" name="decision" value="changes_requested" class="btn-secondary">Request Changes</button>
+      <button type="submit" name="decision" value="rejected" class="btn-secondary">Reject</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Edit or Revise (Creates New Immutable Version &amp; Invalidates Prior Approval)</h2>
+  <form method="post" action="/drafts/{{ draft.draft_id }}/revise">
+    <div style="margin-bottom: 0.5rem;">
+      <label class="muted">Title / Hook:</label>
+      <input type="text" name="edited_title" value="{{ cv.title_or_hook }}" style="width: 100%;">
+    </div>
+    <div style="margin-bottom: 0.5rem;">
+      <label class="muted">Body Text:</label>
+      <textarea name="edited_body" rows="6" style="width: 100%; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; font-family: inherit;">{{ cv.body_text }}</textarea>
+    </div>
+    <div style="margin-bottom: 0.5rem;">
+      <input type="text" name="style_instructions" placeholder="Optional AI revision instruction (e.g., Remove promotional tone, keep under 250 chars)" style="width: 100%;">
+    </div>
+    <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
+      <button type="submit">Save Manual Revision (v{{ draft.current_version_number + 1 }})</button>
+      <label><input type="checkbox" name="regenerate_with_ai" value="1"> Regenerate with AI</label>
+      <select name="provider" style="padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 6px;">
+        <option value="synthetic_mock">Synthetic Mock</option>
+        <option value="ollama">Ollama Local</option>
+      </select>
+    </div>
+  </form>
+</section>
+
+{% if draft.previous_version %}
+<section class="card">
+  <h2>Compare Versions (v{{ draft.previous_version.version_number }} vs v{{ cv.version_number }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Version v{{ draft.previous_version.version_number }} ({{ draft.previous_version.content_hash[:10] }}…)</th>
+        <th>Version v{{ cv.version_number }} ({{ cv.content_hash[:10] }}…)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><pre class="content-box">{{ draft.previous_version.body_text }}</pre></td>
+        <td><pre class="content-box">{{ cv.body_text }}</pre></td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Immutable Version &amp; Review History</h2>
+  <ul>
+    {% for v in draft.versions %}
+      <li class="mono">v{{ v.version_number }} — {{ v.model_provider }}/{{ v.model_name }} — hash {{ v.content_hash[:12] }}… — {{ v.created_at }}</li>
+      {% if v.evidence_snapshot.evidence_items %}
+        <li>
+          <details>
+            <summary>Evidence recorded for v{{ v.version_number }}</summary>
+            <ul>
+              {% for item in v.evidence_snapshot.evidence_items %}
+                <li><code>{{ item.evidence_id }}</code> · {{ item.source_reference }}
+                  <p>{{ item.excerpt or item.summary }}</p>
+                </li>
+              {% endfor %}
+            </ul>
+          </details>
+        </li>
+      {% endif %}
+    {% endfor %}
+  </ul>
+  {% if draft.reviews %}
+    <h3>Reviews</h3>
+    <ul>
+      {% for r in draft.reviews %}
+        <li class="mono">{{ r.decision }} on v{{ r.version_number }} (hash {{ r.reviewed_content_hash[:12] }}…) — {{ r.notes or 'no notes' }} — {{ r.created_at }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
+
+<script>
+function copyApprovedDraft() {
+  const title = document.getElementById("draft-title-box").textContent;
+  const body = document.getElementById("draft-body-box").textContent;
+  const text = title ? (title + "\n\n" + body) : body;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(text);
+  }
+}
+</script>
+{% endblock %}

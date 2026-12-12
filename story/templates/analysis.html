@@ -1,0 +1,278 @@
+{% extends "base.html" %}
+{% block title %}Analysis: {{ project.project_name }} — Story{% endblock %}
+
+{% block content %}
+<p class="muted">
+  <a href="/">Projects</a> /
+  <a href="/projects/{{ project.project_id }}">{{ project.project_name }}</a> /
+  Analysis
+</p>
+
+<h1>{{ project.project_name }} — Analysis &amp; Story Discovery</h1>
+
+<section class="card">
+  <h2>Analysis Controls</h2>
+  <div class="event-meta">
+    <span><strong>Algorithm Version:</strong> <span class="mono">{{ algorithm_version }}</span></span>
+    <span><strong>Storytelling Mode:</strong> <span class="badge">{{ project.storytelling_mode or 'retrospective' }}</span></span>
+    <span><strong>Work Events:</strong> {{ summary.total_work_events }}</span>
+    <span><strong>Episodes:</strong> {{ summary.total_episodes }}</span>
+    <span><strong>Story Candidates:</strong> {{ summary.total_candidates }}</span>
+    <span><strong>Ambiguous Events:</strong> <span class="badge badge-warn">{{ summary.ambiguous_event_count }}</span></span>
+  </div>
+
+  <div style="margin-top: 0.75rem; display: flex; gap: 1rem; flex-wrap: wrap; align-items: center;">
+    <form class="inline-form" method="post" action="/projects/{{ project.project_id }}/analyze" style="align-items: center;">
+      <label class="muted" for="gap-input">Gap threshold (s):</label>
+      <input id="gap-input" type="number" name="gap_threshold_seconds" value="{{ default_gap_seconds }}" min="1" style="width: 6.5rem; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 6px;">
+      <label class="muted" style="display: inline-flex; align-items: center; gap: 0.3rem;">
+        <input type="checkbox" name="force" value="1"> Force re-run
+      </label>
+      <button type="submit">Run Analysis</button>
+    </form>
+
+    <form class="inline-form" method="post" action="/projects/{{ project.project_id }}/mode" style="align-items: center;">
+      <input type="hidden" name="next_url" value="/projects/{{ project.project_id }}/analysis">
+      <label class="muted" for="analysis-mode-select">Mode:</label>
+      <select id="analysis-mode-select" name="mode" style="padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 6px;">
+        <option value="retrospective" {% if project.storytelling_mode == 'retrospective' %}selected{% endif %}>Retrospective</option>
+        <option value="live" {% if project.storytelling_mode == 'live' %}selected{% endif %}>Live</option>
+      </select>
+      <button type="submit" class="btn-secondary">Update Mode</button>
+    </form>
+  </div>
+
+  {% if analysis_result %}
+    <div class="notice {% if analysis_result.status == 'SUCCESS' %}notice-ok{% elif analysis_result.status == 'SKIPPED_UNCHANGED' %}notice-warn{% else %}notice-err{% endif %}" style="margin-top: 0.85rem;">
+      <strong>{{ analysis_result.status }}</strong> ({{ analysis_result.duration_ms }} ms): {{ analysis_result.message }}
+    </div>
+  {% endif %}
+</section>
+
+<div class="notice notice-warn">
+  <strong>Evidence &amp; Reliability Notice:</strong> Analytical categories, inferred subtypes for <code>GENERIC</code> events, and story candidates are derived from local transcript records. Assistant claims and transcript outputs are not independently verified facts.
+</div>
+
+{% if summary.total_work_events > 0 %}
+<section class="card">
+  <h2>Classification &amp; Discovery Summary</h2>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem;">
+    <div>
+      <h3>Event Categories</h3>
+      <ul>
+        {% for cat, cnt in summary.category_counts.items() %}
+          <li><span class="mono">{{ cat }}</span>: <strong>{{ cnt }}</strong></li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div>
+      <h3>GENERIC Inferred Subtypes</h3>
+      {% if summary.inferred_subtype_counts %}
+        <ul>
+          {% for st, cnt in summary.inferred_subtype_counts.items() %}
+            <li><span class="mono">{{ st }}</span>: <strong>{{ cnt }}</strong></li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">None</p>
+      {% endif %}
+    </div>
+    <div>
+      <h3>Episode Types</h3>
+      <ul>
+        {% for et, cnt in summary.episode_type_counts.items() %}
+          <li>{{ et }}: <strong>{{ cnt }}</strong></li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div>
+      <h3>Candidate Types &amp; Status</h3>
+      <ul>
+        {% for ct, cnt in summary.candidate_type_counts.items() %}
+          <li><span class="mono">{{ ct }}</span>: <strong>{{ cnt }}</strong></li>
+        {% endfor %}
+      </ul>
+      <p class="muted">
+        {% for cs, cnt in summary.claim_status_counts.items() %}
+          <span class="badge">{{ cs }}: {{ cnt }}</span>
+        {% endfor %}
+      </p>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="card" id="candidates">
+  <h2>Story Candidates ({{ candidates.total }})</h2>
+  {% if candidates.candidates %}
+    <table>
+      <thead>
+        <tr>
+          <th>Title &amp; Summary</th>
+          <th>Type</th>
+          <th>Time Period</th>
+          <th>Status</th>
+          <th>Confidence</th>
+          <th>Evidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in candidates.candidates %}
+          <tr>
+            <td>
+              <a href="/candidates/{{ c.candidate_id }}"><strong>{{ c.title }}</strong></a>
+              <div class="muted">{{ c.summary }}</div>
+            </td>
+            <td><span class="badge">{{ c.candidate_type }}</span></td>
+            <td class="mono">
+              {% if c.start_timestamp %}
+                <div>{{ c.start_timestamp }}</div>
+                <div class="muted">to {{ c.end_timestamp or '—' }}</div>
+              {% else %}
+                <span class="badge badge-warn">Unknown date</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge {% if c.claim_status == 'SUPPORTED' %}badge-ok{% elif c.claim_status == 'UNRESOLVED' %}badge-err{% else %}badge-warn{% endif %}">
+                {{ c.claim_status }}
+              </span>
+              <div class="muted">{{ c.review_status }}</div>
+            </td>
+            <td><span class="badge">{{ c.confidence }}</span></td>
+            <td>
+              <a class="btn btn-secondary" href="/candidates/{{ c.candidate_id }}">
+                Inspect ({{ c.evidence_count }})
+              </a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="pagination">
+      <span class="muted">Page {{ candidates.page }} of {{ candidates.total_pages }}</span>
+      <div>
+        {% if candidates.page > 1 %}
+          <a class="btn btn-secondary" href="/projects/{{ project.project_id }}/analysis?candidate_page={{ candidates.page - 1 }}&timeline_page={{ timeline.page }}#candidates">← Previous</a>
+        {% endif %}
+        {% if candidates.page < candidates.total_pages %}
+          <a class="btn btn-secondary" href="/projects/{{ project.project_id }}/analysis?candidate_page={{ candidates.page + 1 }}&timeline_page={{ timeline.page }}#candidates">Next →</a>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <p class="muted">No story candidates generated yet. Click <strong>Run Analysis</strong> above.</p>
+  {% endif %}
+</section>
+
+<section class="card" id="timeline">
+  <h2>Project Chronological Timeline ({{ timeline.total }} episodes)</h2>
+  {% if timeline.episodes %}
+    <table>
+      <thead>
+        <tr>
+          <th>Episode</th>
+          <th>Category</th>
+          <th>Conversation</th>
+          <th>Timestamps</th>
+          <th>Events</th>
+          <th>Segmentation</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ep in timeline.episodes %}
+          <tr>
+            <td>
+              <a href="/episodes/{{ ep.episode_id }}"><strong>{{ ep.title }}</strong></a>
+              <div class="mono muted">seq #{{ ep.first_sequence_number }}–#{{ ep.last_sequence_number }}</div>
+            </td>
+            <td>
+              <span class="badge">{{ ep.episode_type }}</span>
+              <div class="muted">conf: {{ ep.classification_confidence }}</div>
+            </td>
+            <td>
+              {% if ep.is_subagent %}
+                <span class="badge badge-subagent">Subagent</span>
+              {% else %}
+                <span class="badge badge-parent">Parent</span>
+              {% endif %}
+              <a href="/conversations/{{ ep.conversation_id }}">{{ ep.conversation_title or ep.conversation_id[:8] }}</a>
+              {% if ep.parent_conversation_id %}
+                <div class="muted mono">parent: <a href="/conversations/{{ ep.parent_conversation_id }}">{{ ep.parent_conversation_id[:8] }}…</a></div>
+              {% endif %}
+            </td>
+            <td class="mono">
+              {% if ep.timestamp_known %}
+                <div>{{ ep.start_timestamp }}</div>
+                <div class="muted">to {{ ep.end_timestamp }}</div>
+                {% if ep.has_concurrent_siblings %}
+                  <span class="badge badge-warn">Concurrent timestamp (order not strict)</span>
+                {% endif %}
+              {% else %}
+                <span class="badge badge-warn">Unknown date</span>
+              {% endif %}
+            </td>
+            <td>{{ ep.event_count }}</td>
+            <td class="mono muted">{{ ep.segmentation_reason }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="pagination">
+      <span class="muted">Page {{ timeline.page }} of {{ timeline.total_pages }}</span>
+      <div>
+        {% if timeline.page > 1 %}
+          <a class="btn btn-secondary" href="/projects/{{ project.project_id }}/analysis?timeline_page={{ timeline.page - 1 }}&candidate_page={{ candidates.page }}#timeline">← Previous</a>
+        {% endif %}
+        {% if timeline.page < timeline.total_pages %}
+          <a class="btn btn-secondary" href="/projects/{{ project.project_id }}/analysis?timeline_page={{ timeline.page + 1 }}&candidate_page={{ candidates.page }}#timeline">Next →</a>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <p class="muted">No episodes reconstructed yet. Click <strong>Run Analysis</strong> above.</p>
+  {% endif %}
+</section>
+
+{% if summary.runs %}
+<section class="card">
+  <h2>Previous Analysis Runs</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Run ID</th>
+        <th>Status</th>
+        <th>Version</th>
+        <th>Events</th>
+        <th>Episodes</th>
+        <th>Candidates</th>
+        <th>Duration</th>
+        <th>Started At</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in summary.runs %}
+        <tr>
+          <td class="mono">{{ run.run_id }}</td>
+          <td>
+            <span class="badge {% if run.status == 'SUCCESS' %}badge-ok{% elif run.status == 'SKIPPED_UNCHANGED' %}badge-warn{% else %}badge-err{% endif %}">
+              {{ run.status }}
+            </span>
+            {% if run.error_message %}
+              <div class="muted">{{ run.error_message }}</div>
+            {% endif %}
+          </td>
+          <td class="mono">{{ run.algorithm_version }}</td>
+          <td>{{ run.event_count }}</td>
+          <td>{{ run.episode_count }}</td>
+          <td>{{ run.candidate_count }}</td>
+          <td>{{ run.duration_ms }} ms</td>
+          <td class="mono">{{ run.started_at }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

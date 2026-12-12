@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Drafts — {{ project.project_name }} — Story{% endblock %}
+
+{% block content %}
+<p class="muted">
+  <a href="/">Projects</a> /
+  <a href="/projects/{{ project.project_id }}">{{ project.project_name }}</a> /
+  <a href="/projects/{{ project.project_id }}/analysis">Analysis</a> /
+  Content Drafts
+</p>
+
+<h1>Content Drafts — {{ project.project_name }}</h1>
+<p class="muted">
+  Mode: <span class="badge">{{ project.storytelling_mode or 'retrospective' }}</span> |
+  Publishing is strictly manual (no automatic posting).
+</p>
+
+{% if error_message %}
+  <div class="notice notice-err">
+    <strong>Action blocked / failed:</strong> {{ error_message }}
+  </div>
+{% endif %}
+
+{% if preview %}
+<section class="card" id="payload-preview">
+  <h2>Sanitised Outbound Payload Preview</h2>
+  <div class="event-meta">
+    <span class="badge">{{ preview.candidate_type }}</span>
+    <span class="badge {% if preview.claim_status == 'SUPPORTED' %}badge-ok{% else %}badge-warn{% endif %}">{{ preview.claim_status }}</span>
+    <span><strong>Platform:</strong> {{ preview.platform }}</span>
+    <span><strong>Redactions applied:</strong> {{ preview.redaction_count }}</span>
+    <span><strong>Thinking blocks excluded:</strong> {{ preview.excluded_thinking_count }}</span>
+    <span class="mono muted">sha256: {{ preview.payload_sha256[:16] }}…</span>
+  </div>
+
+  {% if preview.uncertain_flags %}
+    <div class="notice notice-warn">
+      <strong>Uncertainty &amp; Review Flags:</strong>
+      <ul>
+        {% for flag in preview.uncertain_flags %}
+          <li>{{ flag }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <details>
+    <summary><strong>Inspect Sanitised JSON Sent to Model ({{ preview.evidence_items|length }} evidence item(s))</strong></summary>
+    <pre class="content-box">{{ preview.preview_json | pretty_json }}</pre>
+  </details>
+
+  <form method="post" action="/projects/{{ project.project_id }}/drafts/generate" style="margin-top: 1rem;">
+    <input type="hidden" name="candidate_id" value="{{ preview.candidate_id }}">
+    <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.6rem;">
+      <label>Platform:
+        <select name="platform" style="padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 6px;">
+          <option value="x" {% if preview.platform == 'x' %}selected{% endif %}>X</option>
+          <option value="reddit" {% if preview.platform == 'reddit' %}selected{% endif %}>Reddit</option>
+          <option value="discord" {% if preview.platform == 'discord' %}selected{% endif %}>Discord</option>
+        </select>
+      </label>
+      <label>Provider:
+        <select name="provider" style="padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 6px;">
+          <option value="synthetic_mock">Synthetic Mock (Offline Test)</option>
+          <option value="ollama">Ollama Local (gemma3:latest)</option>
+        </select>
+      </label>
+    </div>
+    <div style="margin-bottom: 0.6rem;">
+      <input type="text" name="style_instructions" placeholder="Optional writing instructions (e.g., Make it less promotional, keep under 250 chars)" style="width: 100%;">
+    </div>
+    {% if preview.claim_status in ['NEEDS_REVIEW', 'INFERRED'] %}
+      <label style="display: block; margin-bottom: 0.45rem;">
+        <input type="checkbox" name="explicit_warning_ack" value="1">
+        <strong>I acknowledge</strong> this candidate is <code>{{ preview.claim_status }}</code> and not independently verified.
+      </label>
+    {% endif %}
+    <button type="submit">Generate Draft</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Generated Drafts ({{ drafts|length }})</h2>
+  {% if drafts %}
+    <table>
+      <thead>
+        <tr>
+          <th>Draft</th>
+          <th>Platform</th>
+          <th>Version</th>
+          <th>Status</th>
+          <th>Candidate</th>
+          <th>Model</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in drafts %}
+          <tr>
+            <td>
+              <a href="/drafts/{{ d.draft_id }}"><strong>{{ d.title_or_hook or d.draft_id }}</strong></a>
+              <div class="mono muted">{{ d.draft_id }}</div>
+            </td>
+            <td><span class="badge">{{ d.platform }}</span></td>
+            <td>v{{ d.current_version_number }}</td>
+            <td>
+              <span class="badge {% if d.status == 'approved' %}badge-ok{% elif d.status == 'rejected' %}badge-err{% else %}badge-warn{% endif %}">
+                {{ d.status }}
+              </span>
+            </td>
+            <td>{% if d.candidate_available %}<a href="/candidates/{{ d.candidate_id }}">{{ d.candidate_title }}</a>{% else %}{{ d.candidate_id }} (unavailable){% endif %}</td>
+            <td class="mono muted">{{ d.model_provider }} / {{ d.model_name }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">No drafts generated yet. Select an eligible candidate below to preview its sanitised payload and generate a draft.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Select Story Candidate</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Candidate</th>
+        <th>Type</th>
+        <th>Claim Status</th>
+        <th>Evidence</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in candidates.candidates %}
+        <tr>
+          <td>
+            <a href="/candidates/{{ c.candidate_id }}"><strong>{{ c.title }}</strong></a>
+            <div class="muted">{{ c.summary }}</div>
+          </td>
+          <td><span class="badge">{{ c.candidate_type }}</span></td>
+          <td>
+            <span class="badge {% if c.claim_status == 'SUPPORTED' %}badge-ok{% elif c.claim_status == 'UNRESOLVED' %}badge-err{% else %}badge-warn{% endif %}">
+              {{ c.claim_status }}
+            </span>
+          </td>
+          <td>{{ c.evidence_count }}</td>
+          <td>
+            {% if c.claim_status == 'UNRESOLVED' %}
+              <span class="muted">Inspection only</span>
+            {% else %}
+              <a class="btn btn-secondary" href="/projects/{{ project.project_id }}/drafts?candidate_id={{ c.candidate_id }}&platform={{ selected_platform }}">Preview &amp; Select</a>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

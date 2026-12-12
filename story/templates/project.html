@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}{{ project.project_name }} — Story{% endblock %}
+
+{% block content %}
+<p class="muted"><a href="/">← Back to Projects</a></p>
+<h1>{{ project.project_name }} <span class="mono muted">({{ project.project_id }})</span></h1>
+
+<section class="card">
+  <div class="event-meta">
+    <span><strong>Conversations:</strong> {{ project.conversation_count }}</span>
+    <span><strong>Parents:</strong> {{ project.parent_count }}</span>
+    <span><strong>Subagents:</strong> {{ project.subagent_count }}</span>
+    <span><strong>Events:</strong> {{ project.event_count }}</span>
+    <span><strong>Artifacts:</strong> {{ project.artifact_count }}</span>
+    <span><strong>Latest Activity:</strong> <span class="mono">{{ project.latest_activity or '—' }}</span></span>
+    <span><strong>Mode:</strong> <span class="badge">{{ project.storytelling_mode or 'retrospective' }}</span></span>
+  </div>
+  <div style="margin-top: 0.75rem; display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
+    <a class="btn" href="/projects/{{ project.project_id }}/analysis">Open Analysis &amp; Timeline</a>
+    <a class="btn btn-secondary" href="/projects/{{ project.project_id }}/drafts">Content Drafts</a>
+    <a class="btn btn-secondary" href="/projects/{{ project.project_id }}/series">Story Series</a>
+    <form class="inline-form" method="post" action="/projects/{{ project.project_id }}/mode" style="align-items: center;">
+      <input type="hidden" name="next_url" value="/projects/{{ project.project_id }}">
+      <label class="muted" for="mode-select"><strong>Storytelling Mode:</strong></label>
+      <select id="mode-select" name="mode" style="padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 6px;">
+        <option value="retrospective" {% if project.storytelling_mode == 'retrospective' %}selected{% endif %}>Retrospective (completed/historical)</option>
+        <option value="live" {% if project.storytelling_mode == 'live' %}selected{% endif %}>Live (ongoing build-in-public)</option>
+      </select>
+      <button type="submit" class="btn-secondary">Save Mode</button>
+    </form>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Conversations</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Title &amp; ID</th>
+        <th>Type</th>
+        <th>Relationship</th>
+        <th>Events</th>
+        <th>Artifacts</th>
+        <th>Timestamp Range</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in conversations %}
+        <tr>
+          <td>
+            <a href="/conversations/{{ c.conversation_id }}">
+              <strong>{{ c.title if c.title else '(Untitled subagent session)' if c.is_subagent else '(Untitled conversation)' }}</strong>
+            </a>
+            <div class="mono muted">{{ c.conversation_id }}</div>
+          </td>
+          <td>
+            {% if c.is_subagent %}
+              <span class="badge badge-subagent">Subagent</span>
+            {% else %}
+              <span class="badge badge-parent">Parent</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if c.parent_conversation_id %}
+              <span class="muted">Child of</span>
+              <a class="mono" href="/conversations/{{ c.parent_conversation_id }}">
+                {{ c.parent_conversation_id[:8] }}…
+              </a>
+              {% set pconv = conversations_by_id.get(c.parent_conversation_id) %}
+              {% if pconv and pconv.title %}
+                <div class="muted">{{ pconv.title }}</div>
+              {% endif %}
+            {% elif c.child_count %}
+              <span>{{ c.child_count }} subagent(s)</span>
+            {% else %}
+              <span class="muted">Standalone</span>
+            {% endif %}
+          </td>
+          <td>{{ c.event_count }}</td>
+          <td>{{ c.artifact_count }}</td>
+          <td class="mono">
+            <div>{{ c.first_timestamp or '—' }}</div>
+            <div class="muted">to {{ c.last_timestamp or c.last_modified_time or '—' }}</div>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

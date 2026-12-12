@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% block title %}Story Series · {{ project.project_name }}{% endblock %}
+{% macro claim_fields(episode, evidence, claim=none) %}
+<fieldset class="story-editor-group" data-canonical-claim>
+  <legend>Claim</legend>
+  <label>Claim text <textarea name="claim-text" rows="2" maxlength="4000">{{ claim.text if claim else '' }}</textarea></label>
+  <details {% if not claim %}open{% endif %}>
+    <summary>Supporting evidence</summary>
+    {% for id in episode.evidence_ids %}
+    <label class="story-evidence-choice"><input type="checkbox" name="claim-evidence" value="{{ id }}"
+      {% if claim and id in claim.evidence_ids %}checked{% endif %}>
+      <code>{{ id }}</code> · {{ evidence[id].source_reference }}
+    </label>
+    {% endfor %}
+    {% if claim %}
+      {% for id in claim.evidence_ids if id not in episode.evidence_ids %}
+      <p>Previous evidence <code>{{ id }}</code> is outside the current outline.</p>
+      {% endfor %}
+    {% endif %}
+  </details>
+  <button type="button" data-claim-action="remove" class="btn-secondary">Remove claim</button>
+</fieldset>
+{% endmacro %}
+{% block content %}
+{% set base = request.url_for('ui_story_series', project_id=project.project_id) %}
+<p><a href="{{ request.url_for('ui_project_explorer', project_id=project.project_id) }}">{{ project.project_name }}</a></p>
+<h1>Story Series</h1>
+<div id="story-workspace" data-project="{{ project.project_id }}" data-series="{{ state.series_id if state else '' }}"
+  data-outline="{{ state.outline_id if state else '' }}"
+  {% if hosted_consent %}data-hosted-routes="{{ hosted_consent.destinations | tojson | forceescape }}"{% endif %}>
+  <p id="story-status" role="status" aria-live="polite"></p>
+  {% if hosted_consent %}
+  <section class="card">
+    <h2>Free hosted generation</h2>
+    <p>Meta Muse Ember 1.1 is the primary. Gemini 3.6 Flash is the backup.</p>
+    <button type="button" data-action="{{ 'revoke-hosted' if hosted_consent.granted else 'grant-hosted' }}">
+      {{ 'Revoke project consent' if hosted_consent.granted else 'Allow both providers for this project' }}
+    </button>
+    <button type="button" data-action="hosted-quota">Show remaining capacity</button>
+    <ul data-hosted-quota hidden></ul>
+  </section>
+  {% endif %}
+  {% if not state %}
+    <section class="card">
+      <h2>Saved series</h2>
+      {% if series_list %}
+      <ul>
+        {% for series in series_list %}
+        <li><a href="{{ base.include_query_params(series_id=series.series_id) }}">Series created {{ series.created_at[:10] }}</a></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p>There are no saved series for this project.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+  <details class="card" {% if not state %}open{% endif %}>
+    <summary>Reviewed outline</summary>
+    <p>Choose the episodes and evidence you want to use before saving the outline.</p>
+    {% if state and outline_input.manifest_sha256 != project.latest_manifest_hash %}
+    <p class="notice notice-warn">New source was imported. Review later history to keep the existing outline and choose what to add.</p>
+    {% endif %}
+    <form data-action="outline">
+      <label>Start date (UTC) <input name="outline-from" type="date"></label>
+      <label>End date (UTC) <input name="outline-through" type="date"></label>
+      <button type="button" data-action="suggest">Suggest from imported history</button>
+      {% if state %}<button type="button" data-action="append-outline">Review later history</button>{% endif %}
+      <details data-outline-evidence hidden>
+        <summary>Review suggested evidence</summary>
+        <p data-outline-evidence-status></p>
+        <ol data-outline-evidence-items></ol>
+        <ul data-outline-evidence-issues hidden></ul>
+      </details>
+      <p data-outline-empty>Suggest an outline to choose where the story starts and what it covers.</p>
+      <div data-outline-editor hidden>
+        <label for="outline-objective">Series objective</label>
+        <input id="outline-objective" name="objective" type="text" maxlength="4000">
+        <p data-outline-checkpoint></p>
+        <label for="outline-gaps">Known gaps (one per line)</label>
+        <textarea id="outline-gaps" name="gaps" rows="3"></textarea>
+        <div data-outline-episodes></div>
+        <p><button type="button" data-outline-action="add-episode">Add episode</button></p>
+        {% if state %}
+        <h3>Changes before saving</h3>
+        <p data-outline-change-summary></p>
+        <ul data-outline-changes></ul>
+        {% endif %}
+        <button type="submit" data-outline-save>Save reviewed outline</button>
+      </div>
+    </form>
+    <script id="outline-seed" type="application/json">{{ outline_input | tojson }}</script>
+    <script id="outline-saved-evidence" type="application/json">{{ outline_evidence_labels | tojson }}</script>
+    <datalist id="outline-evidence-choices"></datalist>
+    <template id="outline-episode-template">
+      <fieldset class="story-editor-group" data-outline-episode>
+        <legend></legend>
+        <label>Episode purpose
+          <textarea name="episode-purpose" rows="2" maxlength="4000"></textarea>
+        </label>
+        <ul data-episode-evidence></ul>
+        <label>Find evidence <input type="text" list="outline-evidence-choices" name="evidence-choice"></label>
+        <button type="button" data-outline-action="add-evidence">Add evidence</button>
+        <p>
+          <button type="button" data-outline-action="up">Move up</button>
+          <button type="button" data-outline-action="down">Move down</button>
+          <button type="button" data-outline-action="remove">Remove episode</button>
+        </p>
+      </fieldset>
+    </template>
+  </details>
+  {% if state %}
+  {% if state.source_changes %}
+  <details class="card">
+    <summary>Changed outline evidence ({{ state.source_changes | length }})</summary>
+    {% for change in state.source_changes %}
+    <details>
+      <summary><code>{{ change.event_id }}</code> · {{ 'Changed' if change.current else 'Withdrawn' }}</summary>
+      <h3>Saved evidence</h3>
+      <p>{{ change.saved.source_reference }} · {{ change.saved.timestamp or 'Unknown date' }}</p>
+      {% if change.saved.content is not none %}<pre class="content-box">{{ change.saved.content | pretty_json }}</pre>{% endif %}
+      <h3>Current imported evidence</h3>
+      {% if change.current %}
+      <p>{{ change.current.source_reference }} · {{ change.current.timestamp or 'Unknown date' }}</p>
+      {% if change.current.content is not none %}<pre class="content-box">{{ change.current.content | pretty_json }}</pre>{% endif %}
+      {% else %}
+      <p>This record is absent from the current import.</p>
+      {% endif %}
+    </details>
+    {% endfor %}
+  </details>
+  {% endif %}
+  <section class="card">
+    <h2>{{ state.outline.objective }}</h2>
+    <p>Checkpoint {{ state.outline.checkpoint }}</p>
+    <ol>
+      {% for episode in state.outline.episodes %}
+      <li><a href="{{ base.include_query_params(series_id=state.series_id, episode_key=episode.key) }}"
+        {% if episode.key == selected.key %}aria-current="page"{% endif %}>{{ episode.purpose }}</a></li>
+      {% endfor %}
+    </ol>
+    {% if state.outline.gaps %}
+    <ul>{% for gap in state.outline.gaps %}<li>{{ gap }}</li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>{{ selected.purpose }}</h2>
+    <details>
+      <summary>Selected evidence</summary>
+      <ul>
+        {% for id in selected.evidence_ids %}
+        {% set source = state.outline.evidence[id] %}
+        <li><code>{{ id }}</code> · {{ source.source_reference }}
+          {% if source.content is not none %}<pre class="content-box">{{ source.content | pretty_json }}</pre>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+  </section>
+  {% for platform in ('canonical', 'x', 'reddit', 'discord') %}
+  {% set current = streams.get(platform) %}
+  {% set parent = predecessor if platform == 'canonical' else streams.get('canonical') %}
+  <section class="card">
+    <h2>{{ 'Canonical episode' if platform == 'canonical' else ('X' if platform == 'x' else platform | capitalize) }}</h2>
+    {% if current %}
+    <p><strong>{{ current.status | replace('_', ' ') | capitalize }}</strong>{% if current.stale_reason %} · {{ current.stale_reason | replace('_', ' ') }}{% endif %}</p>
+    {% if current.decision == 'changes_requested' and current.review_notes %}
+    <p class="notice notice-warn"><strong>Requested changes</strong><br>{{ current.review_notes }}</p>
+    {% endif %}
+    {% endif %}
+    {% if (platform == 'canonical' and not has_predecessor) or (parent and parent.status == 'approved') %}
+    <form class="story-revision-editor" data-action="revision" data-episode="{{ selected.key }}" data-platform="{{ platform }}"
+      data-outline="{{ state.outline_id }}" data-current="{{ current.revision_id if current else '' }}"
+      data-parent="{{ parent.revision_id if parent else '' }}">
+      <label for="title-{{ platform }}">Title</label>
+      <input id="title-{{ platform }}" name="title" value="{{ current.content.title if current else '' }}">
+      <p><label for="body-{{ platform }}">Draft</label></p>
+      <textarea id="body-{{ platform }}" name="body" rows="6" required>{{ current.content.body if current else '' }}</textarea>
+      {% if platform == 'canonical' %}
+      <h3>Claims</h3>
+      <div data-canonical-claims>
+        {% for claim in (current.content.claims if current else []) %}
+        {{ claim_fields(selected, state.outline.evidence, claim) }}
+        {% else %}
+        {{ claim_fields(selected, state.outline.evidence) }}
+        {% endfor %}
+      </div>
+      <template id="canonical-claim-template">{{ claim_fields(selected, state.outline.evidence) }}</template>
+      <p><button type="button" data-claim-action="add" class="btn-secondary">Add claim</button></p>
+      {% elif platform == 'x' %}
+      <label><input type="checkbox" name="is_thread" {% if current and current.content.is_thread %}checked{% endif %}> Thread</label>
+      {% endif %}
+      <button type="submit">Save revision</button>
+    </form>
+    {% if hosted_consent and hosted_consent.granted %}
+    <button type="button" data-action="hosted-preview">Preview hosted request</button>
+    <form data-action="hosted-generation" data-episode="{{ selected.key }}" data-platform="{{ platform }}" hidden>
+      <pre class="content-box" data-hosted-preview></pre>
+      <label><input type="checkbox" name="public_safe" required>
+        I approve sending this exact preview to either provider and confirm it contains no confidential, sensitive, or personal information.
+      </label>
+      <button type="submit">Generate draft</button>
+    </form>
+    <p data-hosted-status role="status"></p>
+    <a data-hosted-review href="{{ base.include_query_params(series_id=state.series_id, episode_key=selected.key) }}" hidden>Reload to review draft</a>
+    {% endif %}
+    {% else %}
+    <p>Approve the preceding episode or the canonical draft to continue here.</p>
+    {% if current %}<pre class="content-box">{{ current.content.body }}</pre>{% endif %}
+    {% endif %}
+    {% if current and current.status == 'pending_review' %}
+    <form data-action="review" data-revision="{{ current.revision_id }}" data-hash="{{ current.content_hash }}">
+      <label>Review notes <input name="notes"></label>
+      <button name="decision" value="approved">Approve exact revision</button>
+      <button name="decision" value="changes_requested">Request changes</button>
+      <button name="decision" value="rejected">Reject</button>
+    </form>
+    {% endif %}
+    {% if platform != 'canonical' and current and current.status == 'approved' %}
+    <p><button type="button" data-action="export" data-revision="{{ current.revision_id }}">Show approved copy</button></p>
+    <details>
+      <summary>Record a manual publication</summary>
+      <form data-action="publication" data-revision="{{ current.revision_id }}" data-hash="{{ current.content_hash }}">
+        <label>Destination <input name="destination" required></label>
+        <label>Posted at <input name="published_at" type="datetime-local" required></label>
+        <label>Public URL <input name="public_url" type="url"></label>
+        <button type="submit">Record publication</button>
+      </form>
+    </details>
+    {% endif %}
+    <pre data-export hidden class="content-box"></pre>
+    {% if current %}
+    <details>
+      <summary>Revision history</summary>
+      <ul>
+        {% for revision in state.revisions | reverse if revision.episode_key == selected.key and revision.platform == platform %}
+        <li><details><summary>{{ revision.created_at }} · {{ revision.decision or revision.status }}</summary>
+          <h3>{{ revision.content.title }}</h3><pre class="content-box">{{ revision.content.body }}</pre>
+          {% if revision.review_notes %}<p>{{ revision.review_notes }}</p>{% endif %}
+        </details></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+  {% endfor %}
+  {% if publications %}
+  <section class="card"><h2>Recorded publications</h2>
+    <ul>{% for receipt in publications %}
+      <li>{{ receipt.platform }} · {{ receipt.destination }} · {{ receipt.published_at }}
+        {% if receipt.public_url %}<a href="{{ receipt.public_url }}" rel="noreferrer">Open public post</a>{% endif %}</li>
+    {% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+<script src="/static/story_series.js" defer></script>
+{% endblock %}
