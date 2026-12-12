@@ -1,113 +1,194 @@
 # Story
 
-Local-first foundation for importing Project Conversation Vault (`pka`) content exports, preserving source evidence in SQLite, and exploring project conversations and timelines.
+[![CI](https://github.com/abhijitsvsk/Story/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijitsvsk/Story/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## Installation
+**Evidence-backed project storytelling from Project Conversation Vault (`pka`) exports.**
 
-Python 3.11+ is required.
+Story is a local-first and self-hostable FastAPI application that imports validated `pka` conversation archives, preserves source provenance in SQLite or PostgreSQL, reconstructs chronological project timelines, and supports human-reviewed canonical episodes and platform-specific adaptations for **X**, **Reddit**, and **Discord**.
+
+---
+
+## Workflow
+
+```mermaid
+flowchart LR
+    A[PKA Export<br/>Directory or ZIP] --> B[Validator & Importer<br/>full · scoped · delta]
+    B --> C[SQLite / PostgreSQL<br/>Source Provenance & Archives]
+    C --> D[Deterministic Analysis<br/>& Outline Suggestions]
+    D --> E[Canonical Episode Revisions<br/>Evidence-Bound Claims]
+    E --> F[Platform Variants<br/>X · Reddit · Discord]
+    F --> G[Human Review<br/>Web UI or Telegram Bot]
+    G --> H[Approved Copy Export<br/>& Publication Receipts]
+```
+
+---
+
+## Key Capabilities
+
+- **Provenance-Safe Ingestion (`full`, `scoped`, `delta`)** — Validates `manifest.json`, session hierarchies, JSONL event integrity, and SHA-256 digests atomically; archives superseded or withdrawn conversations so historical evidence remains inspectable.
+- **Deterministic Analysis & Outline Reconstruction** — Classifies events conservatively, groups development episodes, orders evidence by normalized UTC timestamps, separates recorded stages from observed outcomes (`TESTED`, `VERIFIED`, `IMPLEMENTED`, `DEPLOYED`, `RELEASED`), and surfaces missing links, date gaps, and duplicate reports.
+- **Immutable Canonical & Platform Revisions** — Tracks versioned outlines, stable episode keys, hash-bound human approvals, unified diffs, automatic `stale` status propagation when upstream outlines/sources/predecessors change, and manual publication receipts.
+- **Opt-In Free Hosted Generation Pilot** — Supports consent-gated generation over verified zero-cost routes (`openrouter:meta/muse-ember-1.1:free` with automatic failover to `gemini:gemini-3.6-flash`), strict JSON schemas, 16 KiB outbound payload caps, pre-send secret redaction, token-grounding checks, and SQLite/PostgreSQL quota reservations.
+- **Hosted Staging, Durable Jobs & Telegram Review** — Includes single-owner HTTPS authentication (Neon Auth Email OTP or PBKDF2-SHA256 passphrase), strict ZIP upload staging, PostgreSQL + TLS parity with SQLite cutover, scheduled background ticks (Cloudflare Workers cron), and private Telegram review callbacks.
+
+---
+
+## Quickstart (Local)
+
+Requires **Python 3.11+**.
 
 ```powershell
+git clone https://github.com/abhijitsvsk/Story.git
 cd Story
 pip install -r requirements.txt
 ```
 
-## Starting Story
-
-Start the local web server. The unauthenticated server accepts loopback binds only and defaults to `127.0.0.1`.
-
-```powershell
-python -m story serve
-```
-
-Then open: `http://127.0.0.1:8000`
-
-## Importing a PKA Export
-
-Via CLI:
+Import a validated PKA content export and launch the local server (bound strictly to `127.0.0.1` by default):
 
 ```powershell
 python -m story import "path/to/project-export"
+python -m story serve
 ```
 
-Or via the web UI on `http://127.0.0.1:8000` using the **Import PKA Content Export** form.
+- **Web UI:** `http://127.0.0.1:8000`
+- **OpenAPI / Swagger Docs:** `http://127.0.0.1:8000/docs`
 
-Story accepts three manifest import scopes. All included sessions must pass the ordinary PKA validation checks.
+### Authoring a Story Series
 
-- `"import_scope": "full"` represents the complete project. Omitted sessions are withdrawn from the active timeline. Existing manifests without a scope use this behavior.
-- `"import_scope": "scoped"` imports selected sessions and preserves omitted sessions. A selected child may refer to a parent already in the same project.
-- `"import_scope": "delta"` adds or replaces the included sessions and preserves omissions. Supply `base_manifest_sha256` from the latest accepted import. Each included session contains its complete event file, including any corrected or appended events.
+1. Open a project and select **Story Series**.
+2. Click **Suggest from imported history** (optionally filter by inclusive UTC `Start date` / `End date`) to review chronological evidence, stage/outcome separation, and unresolved links before saving the outline.
+3. Author or generate **Canonical** episode revisions with evidence-backed claims, then approve an exact revision hash to unlock **X**, **Reddit**, and **Discord** variants.
+4. Use **Review later history** after incremental imports to append new episodes while retaining existing episode keys, prior approvals, and publication receipts.
+5. Export verified approved copy and record manual publication metadata.
 
-Story stores replaced and withdrawn source rows in the local database for historical review. Include the database in project backups.
+---
 
-## Local canonical story API
+## CLI Reference
 
-The existing FastAPI documentation at `http://127.0.0.1:8000/docs` lists the story series operations under **story series**. They use the same local server as the dashboard.
+| Command | Purpose |
+| --- | --- |
+| `python -m story serve [--host 127.0.0.1] [--port 8000] [--db path]` | Start the local Story web server (loopback-only without hosted auth). |
+| `python -m story import <export_dir> [--db path]` | Validate and import a PKA export directory containing `manifest.json`. |
+| `python -m story work [--watch] [--db path]` | Process due local analysis jobs once or continuously. |
+| `python -m story hash-password` | Generate a PBKDF2-SHA256 passphrase hash for hosted single-owner mode. |
+| `python -m story copy-to-postgres <source.db>` | Snapshot a local SQLite database into an empty PostgreSQL workspace. |
+| `python -m story register-telegram-webhook` | Register `/telegram/webhook` with the configured Telegram Bot API secret. |
 
-Open a project and select **Story Series** to suggest and review an outline, edit episodes and platform drafts, approve exact revisions and see previously recorded publications.
+---
 
-Use the **Reviewed outline** form to set the objective, order episodes and select their evidence. Add each canonical claim and select its supporting evidence before saving a revision. Approve the exact canonical revision to unlock its platform drafts. **Show approved copy** exports what was approved, and **Record a manual publication** records what you actually posted.
+## Manifest Import Scopes
 
-After importing later work, open the existing series and select **Review later history**. It keeps the saved episodes and proposes later episodes with separate evidence. Existing or mixed evidence can be reviewed and assigned in the editor. Check the change list before saving the new outline. **Changed outline evidence** shows what was saved beside the latest imported record. Prior publications remain visible. The revision checks flag approvals affected by a changed premise or source.
+Story validates and persists three PKA export modes:
 
-**Suggest from imported history** proposes episode boundaries from recorded work and decisions. The evidence review shows the source IDs, dates, action stage and recorded outcome. Story can group nearby activity from a linked child conversation and flag results whose preceding action is uncertain. A release receipt still needs review. Edit the proposal before saving it.
+- **`full`** *(default)* — Complete project snapshot; omitted sessions are marked withdrawn from the active timeline while archived snapshots remain preserved.
+- **`scoped`** — Imports a selected session subset while preserving omitted sessions (selected child sessions may reference parents already stored in the project).
+- **`delta`** — Adds or replaces modified sessions using `base_manifest_sha256` from the latest accepted import, with complete session event files for updated sessions.
 
-For the same review data over HTTP, use `POST /api/projects/{project_id}/series/suggest-outline?include_review=true`. The response contains the editable `outline` and a separate `review` with chronological evidence, verbatim repeated reports linked to their sources, and unresolved links. The route without the query parameter returns the outline directly.
+---
 
-Use the optional **Start date** and **End date** fields for long histories, or add `from_date=YYYY-MM-DD` and `through_date=YYYY-MM-DD` to the request. Both UTC dates are inclusive. The scope review reports later episodes omitted by the 100-episode limit and undated evidence excluded by the date range. The checkpoint comes from the latest selected dated evidence when available.
+## Hosted Staging & Free-Tier Generation
 
-1. Create a series under `/api/projects/{project_id}/series` with the latest accepted manifest hash, a timezone-aware checkpoint and an ordered, reviewed outline. Assign stable episode keys and select project evidence IDs for each episode.
-2. Save each canonical revision with its selected claims and the prior episode's current approved revision ID. The introduction has no predecessor. Use a unique request key and provide the expected current revision ID, or null for the first revision.
-3. Review the exact revision and content hash. Save and approve X, Reddit and Discord variants against the approved canonical revision. The export operation returns the exact current approved variant.
-4. Use revision inspection for the previous text diff, and outline inspection for the source evidence as recorded at the time. A corrected source or changed upstream premise can make an earlier draft stale while keeping its recorded approval.
+### Local Free-Tier Pilot (Optional)
 
-The generation preview builds the exact prompt for a selected episode and platform. The default local server supports manual authoring and review.
+To opt a project into Story's free hosted generation pilot locally:
 
-### Free hosted generation
+1. Copy [`.env.example`](.env.example) to `.env` and configure `STORY_HOSTED_PROJECTS`, `OPENROUTER_API_KEY`, `STORY_GEMINI_FREE_API_KEY`, and `STORY_GEMINI_FREE_VERIFIED_UNTIL` (ISO 8601 timestamp with timezone, at most 24 hours ahead, on a billing-disabled Free-tier Gemini project).
+2. Restart `python -m story serve`, open **Story Series**, and grant project consent for both providers.
+3. Open **Preview hosted request** for an episode/platform, verify the sanitized outbound payload (`public_safe`), and submit generation. Quota reservations and retry cooldowns persist in SQLite/PostgreSQL (`2 req/min`, up to `6 req/day` per provider by default), and revoking consent halts queued retries and discards in-flight responses.
 
-Story uses Meta Muse Ember 1.1 through OpenRouter, pinned to Meta with zero input, output and request price caps. The independent backup is Gemini 3.6 Flash through Google's Developer API. Keep the Gemini key on a verified **Free tier project with billing disabled**. Story's account check relies on the operator's verification and expires, so use a dedicated key and verify the project again before renewing the setting. Use the same SQLite database for every local worker or server that shares those provider accounts.
+### Hosted Staging (PostgreSQL, Cloudflare Cron & Telegram)
 
-1. In `.env`, set `STORY_HOSTED_PROJECTS` to the eligible, comma-separated Story project IDs. Set `OPENROUTER_API_KEY`, `STORY_GEMINI_FREE_API_KEY`, and `STORY_GEMINI_FREE_VERIFIED_UNTIL` to an ISO 8601 timestamp with timezone, at most 24 hours after verification. Leave hosted settings unset to use Story locally.
-2. Restart with `python -m story serve` on localhost. In **Story Series**, allow both providers for the project. Open **Preview hosted request** for the step you want to generate. Approve only the exact preview you are willing to share with either provider. Unpaid Gemini requires material without confidential, sensitive or personal information. [Google's unpaid-service terms](https://aistudio.google.com/docs/terms#data-use-unpaid)
-3. Generate. If capacity returns, the running Story server retries from the saved inputs. Use **Show remaining capacity** to see reservations and cooldowns. Revoke project consent to stop queued retries and discard responses that are still in flight. Review the saved draft as usual.
+See [`deploy/README.md`](deploy/README.md) for the full staging guide covering:
+- **PostgreSQL + TLS** (`STORY_DATABASE_URL`, optional `STORY_DATABASE_SCHEMA`, and `copy-to-postgres` cutover)
+- **Single-Owner Auth** via Neon Auth Email OTP or `STORY_OWNER_PASSWORD_HASH` with `__Host-story-session` cookies and `Origin` checks
+- **Scheduled Background Worker** via `POST /internal/jobs/tick` (`STORY_WORKER_TOKEN`) and [`deploy/scheduler/`](deploy/scheduler/wrangler.jsonc)
+- **Private Telegram Review** pairing, per-project notification/preview consent, and hash-bound approve/reject/change callbacks
 
-Story reserves each outbound attempt in SQLite before sending it. The shared budget allows two requests per rolling minute and six per rolling day per provider by default, with conservative token reservations. A timed-out call still counts. Story respects a reported retry window, limits retries to five dispatch cycles in three days, and pauses billing or credential failures for the affected key. Completed requests replay with the same revision. Legacy candidate drafting and editing provide local generation. Use **Story Series** for hosted generation.
-
-API clients can grant or revoke consent at `/api/projects/{project_id}/series/hosted-consent`, and inspect reservations with `GET .../hosted-quota`. Post the preview's `messages_sha256`, `outline_id`, `expected_revision_id` and `input_revision_id` to `.../{series_id}/episodes/{episode_key}/generate/{platform}` with a unique `request_key`, the preview's `hosted_routes` list as `approved_routes`, and `public_safe: true` only after review. Poll `.../{series_id}/generation-runs/{request_key}` for the status and next retry.
-
-## Local background analysis
-
-Use `PUT /api/projects/{project_id}/analysis-schedule` to enable an interval for source analysis. For example, `{"enabled": true, "interval_seconds": 900}` makes the project eligible for analysis every 15 minutes. The next worker tick queues at most one job per accepted import and analysis configuration. Repeated ticks reuse that job. Set `enabled` to `false` to stop future scheduled jobs.
-
-Run `python -m story work --watch` to process scheduled analysis while your computer is running. It uses the same SQLite database as the web server. Press Ctrl+C to stop it. Run `python -m story work` for a single tick or to invoke it from your local scheduler. Project APIs can inspect the schedule and inspect or cancel an individual queued job. The worker analyzes already imported data locally.
-
-## Local Database Location
-
-By default, Story stores its SQLite database at:
-
-- `data/story.db`
-
-Override with `STORY_DB_PATH` or `--db <path>`.
+---
 
 ## Project Structure
 
-- `story/config.py` — Runtime configuration (`127.0.0.1`, default DB path)
-- `story/db.py` — Versioned SQLite schema (`schema_migrations`, `projects`, `import_runs`, `conversations`, `conversation_events`, `session_artifacts`)
-- `story/importer.py` — Pre-import PKA validator and transactional importer
-- `story/repository.py` — Read/query data-access layer
-- `story/api.py` — FastAPI JSON API and Jinja2 HTML UI routes
-- `story/extensions.py` — Protocol interfaces for future analysis, story extraction, and AI provider adapters
-- `story/templates/` & `static/` — Minimal HTML templates and CSS
-- `tests/` — Automated pytest suite using isolated temporary databases
+<details>
+<summary>Expand repository layout</summary>
+
+```text
+Story/
+├── .github/workflows/ci.yml      # GitHub Actions CI (SQLite + PostgreSQL suites)
+├── deploy/
+│   ├── README.md                 # Hosted staging, worker, and Telegram guide
+│   └── scheduler/                # Cloudflare Worker cron trigger for /internal/jobs/tick
+├── scripts/                      # Offline/controlled serial-model comparison scripts
+├── static/                       # Frontend assets (story_series.js, style.css)
+├── story/
+│   ├── __main__.py               # CLI entrypoint (serve, import, work, cutover, telegram)
+│   ├── access.py                 # Single-owner session auth (Neon Auth OTP & PBKDF2)
+│   ├── ai_provider.py            # Provider adapter protocol and synthetic/model adapters
+│   ├── analysis.py               # Fingerprinted deterministic project analysis
+│   ├── analysis_jobs.py          # Lease-based background analysis queue and schedules
+│   ├── api.py                    # FastAPI app factory, auth middleware, UI & JSON routes
+│   ├── benchmark.py              # Controlled benchmark evaluator and runner
+│   ├── benchmark_dataset.py      # Synthetic benchmark scenarios and candidate registry
+│   ├── candidates.py             # Heuristic story candidate discovery and linking
+│   ├── canonical.py              # Immutable outlines, revisions, reviews, and publications
+│   ├── canonical_api.py          # /api/projects/{project_id}/series routes
+│   ├── classifier.py             # Conservative PKA event classifier & secret redaction
+│   ├── config.py                 # Environment settings and cloud readiness summary
+│   ├── cutover.py                # Read-only SQLite snapshot to PostgreSQL copier
+│   ├── db.py                     # Versioned schema (v14) and SQLite/PostgreSQL dispatcher
+│   ├── drafts.py                 # Legacy candidate-linked draft and review service
+│   ├── episodes.py               # Deterministic development episode reconstruction
+│   ├── generation.py             # Grounded canonical/platform generation orchestrator
+│   ├── hosted_jobs.py            # Consent, quota reservations, and retry worker
+│   ├── hosted_pilot.py           # OpenRouter (Meta) & Gemini free-tier transports
+│   ├── importer.py               # PKA manifest/JSONL validator and transactional importer
+│   ├── models.py                 # Import diagnostics and structured result types
+│   ├── outline_suggestions.py    # UTC chronology & narrative outline proposer
+│   ├── postgres.py               # psycopg2 connection wrapper with advisory locks
+│   ├── privacy.py                # Outbound payload builder and sanitizer
+│   ├── repository.py             # Read/query data-access layer
+│   ├── telegram.py               # Pairing, consent, webhook handler, and durable outbox
+│   ├── templates/                # Jinja2 HTML templates
+│   ├── upload.py                 # Bounded ZIP archive validator and staging importer
+│   └── validators.py             # Platform format, thread, and grounding validators
+├── tests/                        # Automated pytest suite (offline + PostgreSQL)
+├── Dockerfile                    # Non-root container image running Uvicorn
+├── LICENSE                       # MIT License
+├── pyproject.toml                # Package metadata and pytest configuration
+└── requirements.txt              # Runtime and test dependencies
+```
+
+</details>
+
+---
 
 ## Testing
 
+Run the offline test suite (all tests except the live PostgreSQL integration tests):
+
 ```powershell
+python -m pytest -v --ignore=tests/test_postgres.py
+```
+
+To include the PostgreSQL integration suite, set `STORY_TEST_POSTGRES_DSN` to a disposable loopback PostgreSQL instance (`127.0.0.1` or `localhost`):
+
+```powershell
+$env:STORY_TEST_POSTGRES_DSN = "postgresql://postgres:postgres@127.0.0.1:5432/postgres"
 python -m pytest -v
 ```
 
+---
+
 ## Known Limitations
 
-- The local workflow uses SQLite and one local author. Follow the [hosted staging guide](deploy/README.md) for owner sign-in, PostgreSQL, the scheduled worker, and private Telegram review.
-- Use approved copy for manual publishing. Platform delivery connectors are pending separate authorization and verification.
-- Validation rejects partial/incomplete exports (`export_status != "COMPLETE"` or sessions with errors) by default.
-- Assistant claims and ambiguous/generic events are displayed as raw unverified transcript records.
+- **Manual Publishing Primary:** Story exports approved copy and tracks manual publication receipts; direct platform publishing connectors are not implemented.
+- **Strict Export Validation:** Partial or incomplete exports (`export_status != "COMPLETE"` or sessions with errors) are rejected by default.
+- **Conservative Provenance:** Assistant claims and ambiguous/generic transcript events are preserved and displayed as unverified records rather than promoted to verified facts.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
