@@ -22,6 +22,9 @@ from story.privacy import sanitise_text
 from story.validators import normalize_model_thread_flag, uncovered_details
 
 
+_HOSTED_BODY_WORDS = {"reddit": (100, 160), "discord": (50, 80)}
+
+
 class GenerationInput(BaseModel):
     request_key: str = Field(min_length=1, max_length=140)
     messages_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -66,6 +69,11 @@ def _result_request(
         output = _PlatformOutput.model_validate(normalize_model_thread_flag(platform, result))
         claims = []
         is_thread = output.is_thread
+        limits = _HOSTED_BODY_WORDS.get(platform)
+        if isinstance(request, HostedGenerationInput) and limits:
+            minimum, maximum = limits
+            if not minimum <= len(output.body.split()) <= maximum:
+                raise canonical.StoryInputError(f"Generated {platform} drafts require {minimum}–{maximum} body words.")
     text = "\n".join([output.title, output.body, *(claim.text for claim in claims)])
     if sanitise_text(text)[0] != text or canonical._prompt_text(text, len(text)) != text:
         raise canonical.StoryInputError("Generated text requires redaction before it can be saved.")

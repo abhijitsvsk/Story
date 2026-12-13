@@ -32,7 +32,7 @@
   {% if hosted_consent %}
   <section class="card">
     <h2>Free hosted generation</h2>
-    <p>Meta Muse Ember 1.1 is the primary. Gemini 3.6 Flash is the backup.</p>
+    <p>Meta Muse Ember 1.1 is the primary. {{ hosted_consent.destinations[1].split(':', 1)[1] }} is the backup.</p>
     <button type="button" data-action="{{ 'revoke-hosted' if hosted_consent.granted else 'grant-hosted' }}">
       {{ 'Revoke project consent' if hosted_consent.granted else 'Allow both providers for this project' }}
     </button>
@@ -198,6 +198,9 @@
       <label><input type="checkbox" name="public_safe" required>
         I approve sending this exact preview to either provider and confirm it contains no confidential, sensitive, or personal information.
       </label>
+      {% if scheduled_worker_enabled %}
+      <label><input type="checkbox" name="defer"> Queue for the next scheduled run</label>
+      {% endif %}
       <button type="submit">Generate draft</button>
     </form>
     <p data-hosted-status role="status"></p>

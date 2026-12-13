@@ -95,9 +95,9 @@ Story validates and persists three PKA export modes:
 
 To opt a project into Story's free hosted generation pilot locally:
 
-1. Copy [`.env.example`](.env.example) to `.env` and configure `STORY_HOSTED_PROJECTS`, `OPENROUTER_API_KEY`, `STORY_GEMINI_FREE_API_KEY`, and `STORY_GEMINI_FREE_VERIFIED_UNTIL` (ISO 8601 timestamp with timezone, at most 24 hours ahead, on a billing-disabled Free-tier Gemini project).
+1. Copy [`.env.example`](.env.example) to `.env` and configure `STORY_HOSTED_PROJECTS`, `OPENROUTER_API_KEY`, `STORY_GEMINI_FREE_API_KEY`, `STORY_GEMINI_FREE_MODEL`, and `STORY_GEMINI_FREE_VERIFIED_UNTIL`. Select `gemini-4-hydrogen` or `gemini-3.6-flash` after checking that the exact model has a free text allowance on the key's billing-disabled project. Set the verification deadline to an ISO 8601 timestamp with a timezone, at most 24 hours after verification. The default model for existing configurations is `gemini-3.6-flash`.
 2. Restart `python -m story serve`, open **Story Series**, and grant project consent for both providers.
-3. Open **Preview hosted request** for an episode/platform, verify the sanitized outbound payload (`public_safe`), and submit generation. Quota reservations and retry cooldowns persist in SQLite/PostgreSQL (`2 req/min`, up to `6 req/day` per provider by default), and revoking consent halts queued retries and discards in-flight responses.
+3. Open **Preview hosted request** for an episode/platform, verify the sanitized outbound payload (`public_safe`), and submit generation. On deployments with a scheduled worker, **Queue for the next scheduled run** stores the request for that worker. Quota reservations and retry cooldowns persist in SQLite/PostgreSQL (`2 req/min`, up to `6 req/day` per provider by default). Changing models requires renewed project consent. Revoking consent halts queued retries and discards in-flight responses.
 
 ### Hosted Staging (PostgreSQL, Cloudflare Cron & Telegram)
 

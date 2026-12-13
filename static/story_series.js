@@ -50,7 +50,7 @@
       sessionStorage.setItem(hostedRunKey(form), key);
       output.textContent = result.retry_at
         ? `Retry scheduled for ${new Date(result.retry_at * 1000).toLocaleString()}.`
-        : "Generating draft.";
+        : (result.status === "queued" ? "Draft queued." : "Generating draft.");
       const delay = result.retry_at ? Math.max(3000, result.retry_at * 1000 - Date.now()) : 4000;
       setTimeout(() => refreshHostedRun(form, key), Math.min(delay, 60000));
       return;
@@ -431,7 +431,8 @@
         const preview = hostedPreviews.get(form);
         const { outline_id, expected_revision_id, input_revision_id, messages_sha256, hosted_routes } = preview;
         form.dataset.requestKey ||= crypto.randomUUID();
-        const result = await request(`${hostedResource(form)}/generate/${form.dataset.platform}`, {
+        const schedule = values.has("defer") ? "?defer=true" : "";
+        const result = await request(`${hostedResource(form)}/generate/${form.dataset.platform}${schedule}`, {
           outline_id, expected_revision_id, input_revision_id, messages_sha256,
           request_key: form.dataset.requestKey,
           approved_routes: hosted_routes,

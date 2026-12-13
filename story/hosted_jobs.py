@@ -92,7 +92,7 @@ def _prompt(db, project, series, episode, platform, request):
 
 
 def submit(db: Path, pilot: HostedPilot, project: str, series: str, episode: str, platform: canonical.Platform,
-           request: generation.HostedGenerationInput) -> dict:
+           request: generation.HostedGenerationInput, *, defer: bool = False) -> dict:
     if request.approved_routes != pilot.destinations or not request.public_safe:
         raise canonical.StoryInputError("Approve both destinations and confirm the exact preview is safe to share.")
     key = (series, request.request_key)
@@ -123,6 +123,8 @@ def submit(db: Path, pilot: HostedPilot, project: str, series: str, episode: str
                    request_json, grant_id, state, created_at, due_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)""",
             (*key, project, episode, platform, request.model_dump_json(), consent["grant_id"], now, now),
         )
+        if defer:
+            return _result(conn, key)
     return work_one(db, pilot, key) or inspect(db, pilot, project, series, request.request_key)
 
 

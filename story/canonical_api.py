@@ -99,9 +99,12 @@ def preview_generation(
 @router.post("/{series_id}/episodes/{episode_key}/generate/{platform}")
 def generate_hosted_draft(
     project_id: str, series_id: str, episode_key: str, platform: canonical.Platform,
-    request: Request, body: generation.HostedGenerationInput,
+    request: Request, body: generation.HostedGenerationInput, defer: bool = False,
 ) -> dict:
-    return hosted_jobs.submit(_db(request), _hosted(request), project_id, series_id, episode_key, platform, body)
+    pilot = _hosted(request)
+    if defer and not request.app.state.scheduled_worker_enabled:
+        raise canonical.StoryInputError("Set up a scheduled worker before queuing this draft for it.")
+    return hosted_jobs.submit(_db(request), pilot, project_id, series_id, episode_key, platform, body, defer=defer)
 
 
 @router.get("/{series_id}/generation-runs/{request_key}")

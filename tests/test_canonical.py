@@ -4,6 +4,7 @@ import json
 from io import BytesIO
 from urllib.error import HTTPError
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Barrier, Event
 from time import monotonic, sleep
@@ -164,6 +165,92 @@ def test_hosted_retry_survives_restart_and_revocation(tmp_db, tmp_path, monkeypa
     assert stopped["status"] == "consent_revoked" and stopped["revision_id"] is None
 
 
+def test_remote_worker_finishes_one_deferred_draft_with_the_selected_free_backup(tmp_db, tmp_path, monkeypatch):
+    from story import hosted_jobs, hosted_pilot
+    from story.access import OwnerAccess, hash_password
+
+    project = "demo-proj"
+    series = canonical.save_outline(tmp_db, project, canonical.OutlineInput(**_outline(tmp_db, tmp_path)))
+    series_id = series["series_id"]
+    saved = canonical.save_revision(tmp_db, project, series_id, "intro", "canonical",
+        canonical.RevisionInput(**_revision(series, "source", event_id="parent-1:L1")))
+    canonical.review_revision(tmp_db, project, series_id, saved["revision_id"], canonical.ReviewInput(
+        decision="approved", expected_content_hash=saved["content_hash"]), actor="fixture-owner")
+
+    env = {
+        "STORY_HOSTED_PROJECTS": project, "OPENROUTER_API_KEY": "fixture-meta",
+        "STORY_GEMINI_FREE_API_KEY": "fixture-google", "STORY_GEMINI_FREE_MODEL": "gemini-4-hydrogen",
+        "STORY_GEMINI_FREE_VERIFIED_UNTIL": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+    }
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    legacy = hosted_pilot.HostedPilot(project, openrouter_key="fixture-meta", gemini_free_key="fixture-google")
+    hosted_jobs.project_consent(tmp_db, legacy, project, hosted_jobs.ConsentInput(approved_routes=legacy.destinations))
+    pilot = hosted_pilot.HostedPilot.from_environment()
+    assert pilot.destinations[-1] == "gemini:gemini-4-hydrogen"
+    assert not hosted_jobs.project_consent(tmp_db, pilot, project)["granted"]
+
+    calls = []
+    def send(url, *, headers, payload):
+        calls.append((url, payload))
+        if "openrouter.ai" in url:
+            short = {"title": "Project update", "body": "The original request was recorded.", "is_thread": False}
+            return {"provider": "Meta", "usage": {"cost": 0}, "choices": [
+                {"finish_reason": "stop", "message": {"content": json.dumps(short)}}]}
+        assert url == "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent"
+        output = {"title": "Project update", "is_thread": False, "body": (
+            "Quick update on the project. This was its next documented step, and the original request is on record. "
+            "That gives us something concrete to start from. What would you want clarified about the request before "
+            "you moved on to the next step? If any part of it seems unclear, let us know what you would ask about.")}
+        return {"modelVersion": "gemini-4-hydrogen", "candidates": [{"finishReason": "STOP",
+                 "content": {"parts": [{"text": json.dumps(output)}]}}]}
+
+    monkeypatch.setattr(hosted_pilot, "_send_json", send)
+    origin = "https://story.example"
+    worker = "a-fictional-worker-secret-of-sufficient-length"
+    browser = TestClient(create_app(tmp_db, hosted_pilot=pilot, worker_token=worker,
+                        access=OwnerAccess(origin, hash_password("a private fixture passphrase"))), base_url=origin)
+    headers = {"Origin": origin}
+    assert browser.post("/sign-in", data={"password": "a private fixture passphrase"},
+                        headers=headers, follow_redirects=False).status_code == 303
+    root = f"/api/projects/{project}/series"
+    assert browser.put(f"{root}/hosted-consent", headers=headers,
+                       json={"approved_routes": pilot.destinations}).status_code == 200
+    base = f"{root}/{series_id}/episodes/intro"
+    preview = browser.get(f"{base}/generation-preview/discord").json()
+    request = {name: preview[name] for name in ("messages_sha256", "outline_id", "input_revision_id", "expected_revision_id")}
+    request.update(request_key="scheduled-release-check", approved_routes=pilot.destinations, public_safe=True)
+    queued = browser.post(f"{base}/generate/discord?defer=true", headers=headers, json=request).json()
+    assert queued["status"] == "queued" and not calls
+
+    machine = TestClient(browser.app, base_url=origin)
+    credentials = {"Authorization": f"Bearer {worker}"}
+    assert machine.post("/internal/jobs/tick", headers=credentials).json()["generation"] == "completed"
+    assert machine.post("/internal/jobs/tick", headers=credentials).json()["generation"] is None
+    result = browser.get(f"{root}/{series_id}/generation-runs/scheduled-release-check").json()
+    assert [(attempt["model_name"], attempt["outcome"]) for attempt in result["attempts"]] == [
+        ("meta/muse-ember-1.1:free", "invalid_output"), ("gemini-4-hydrogen", "accepted")]
+    assert calls[0][1]["messages"][1]["content"] == calls[1][1]["contents"][0]["parts"][0]["text"]
+    replay = browser.post(f"{base}/generate/discord", headers=headers, json=request).json()
+    assert replay == result and len(calls) == 2
+    revisions = canonical.get_series(tmp_db, project, series_id)["revisions"]
+    assert [(item["platform"], item["status"]) for item in revisions] == [
+        ("canonical", "approved"), ("discord", "pending_review")]
+    assert revisions[1]["input_revision_id"] == saved["revision_id"]
+
+
+def test_free_backup_rejects_an_unverified_model(monkeypatch):
+    from story.hosted_pilot import HostedPilot
+
+    monkeypatch.setenv("STORY_HOSTED_PROJECTS", "demo-proj")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture-meta")
+    monkeypatch.setenv("STORY_GEMINI_FREE_API_KEY", "fixture-google")
+    monkeypatch.setenv("STORY_GEMINI_FREE_VERIFIED_UNTIL", (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat())
+    monkeypatch.setenv("STORY_GEMINI_FREE_MODEL", "gemini-4-carbon")
+    with pytest.raises(ValueError, match="free Gemini model"):
+        HostedPilot.from_environment()
+
+
 def test_hosted_concurrent_requests_reserve_only_one_slot_per_route(tmp_db, tmp_path, monkeypatch):
     from story import hosted_pilot
 
@@ -201,7 +288,10 @@ def test_hosted_concurrent_requests_reserve_only_one_slot_per_route(tmp_db, tmp_
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(generate_for, ids))
     assert [r["status"] for r in results] == ["completed", "completed"]
-    assert sorted(calls) == [hosted_pilot._GEMINI_URL, hosted_pilot._OPENROUTER_URL]
+    assert sorted(calls) == [
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+        hosted_pilot._OPENROUTER_URL,
+    ]
 
 
 def test_revoking_consent_discards_in_flight_response(tmp_db, tmp_path, monkeypatch):

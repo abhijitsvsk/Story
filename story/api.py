@@ -167,6 +167,7 @@ def create_app(
     app.state.db_path = active_db
     app.state.hosted_pilot = hosted_pilot
     app.state.telegram_enabled = telegram is not None
+    app.state.scheduled_worker_enabled = worker_token is not None
 
     if initialize:
         init_db(active_db)
@@ -626,6 +627,7 @@ def create_app(
                     for event_id, source in state["outline"]["evidence"].items()
                 } if state else {},
                 "hosted_consent": hosted_consent,
+                "scheduled_worker_enabled": app.state.scheduled_worker_enabled,
                 "publications": canonical.list_publications(_db(), project_id, series_id) if series_id else [],
             },
         )

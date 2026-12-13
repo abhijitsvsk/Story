@@ -25,8 +25,9 @@ from story.ai_provider import (
 
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 _META_MODEL = "meta/muse-ember-1.1:free"
-_GEMINI_MODEL = "gemini-3.6-flash"
-_GEMINI_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{_GEMINI_MODEL}:generateContent"
+_DEFAULT_GEMINI_MODEL = "gemini-3.6-flash"
+_FREE_GEMINI_MODELS = frozenset({_DEFAULT_GEMINI_MODEL, "gemini-4-hydrogen"})
+_GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 class TransientProviderError(ProviderExecutionError):
@@ -164,13 +165,16 @@ class _PilotRoute:
         return raw, choice["message"]["content"]
 
     def _gemini(self, system: str, user: str) -> tuple[dict, str]:
-        raw = _send_json(_GEMINI_URL, headers={"x-goog-api-key": self._api_key}, payload={
+        if self.model_name not in _FREE_GEMINI_MODELS:
+            raise ProviderConfigurationError("The requested Gemini model is outside the free pilot.")
+        url = f"{_GEMINI_MODELS_URL}/{self.model_name}:generateContent"
+        raw = _send_json(url, headers={"x-goog-api-key": self._api_key}, payload={
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": self.max_output_tokens,
                                  "thinkingConfig": {"thinkingLevel": "low"}},
         })
-        if raw.get("modelVersion") != _GEMINI_MODEL:
+        if raw.get("modelVersion") != self.model_name:
             raise ProviderConfigurationError("Google did not confirm the qualified Gemini model.")
         candidate = raw["candidates"][0]
         if candidate.get("finishReason") != "STOP":
@@ -181,23 +185,22 @@ class _PilotRoute:
 class HostedPilot:
     """Trusted configuration for projects eligible to opt into hosted generation."""
 
-    destinations = (
-        f"openrouter:{_META_MODEL}@meta",
-        f"gemini:{_GEMINI_MODEL}",
-    )
-
     def __init__(self, project_id: str | tuple[str, ...], *, openrouter_key: str, gemini_free_key: str,
-                 max_requests_per_route: int = 6, gemini_verified_until: float | None = None) -> None:
+                 max_requests_per_route: int = 6, gemini_verified_until: float | None = None,
+                 gemini_model: str = _DEFAULT_GEMINI_MODEL) -> None:
         now = time.time()
+        if gemini_model not in _FREE_GEMINI_MODELS:
+            raise ValueError("Select an approved free Gemini model.")
         if gemini_verified_until is None:
             gemini_verified_until = now + 86_400
         if (not project_id or not openrouter_key or not gemini_free_key or not 1 <= max_requests_per_route <= 8
                 or not gemini_verified_until <= now + 86_400):
             raise ValueError("A pilot requires a synthetic project, two verified free keys and a small request cap.")
         self.project_ids = (project_id,) if isinstance(project_id, str) else project_id
+        self.destinations = (f"openrouter:{_META_MODEL}@meta", f"gemini:{gemini_model}")
         self.routes = (
             _PilotRoute("openrouter", _META_MODEL, openrouter_key, max_requests_per_route),
-            _PilotRoute("gemini", _GEMINI_MODEL, gemini_free_key, max_requests_per_route, gemini_verified_until),
+            _PilotRoute("gemini", gemini_model, gemini_free_key, max_requests_per_route, gemini_verified_until),
         )
 
     def allows(self, project_id: str) -> bool:
@@ -208,6 +211,9 @@ class HostedPilot:
         projects = tuple(p.strip() for p in os.environ.get("STORY_HOSTED_PROJECTS", "").split(",") if p.strip())
         if not projects:
             return None
+        model = os.environ.get("STORY_GEMINI_FREE_MODEL", _DEFAULT_GEMINI_MODEL)
+        if model not in _FREE_GEMINI_MODELS:
+            raise ValueError("Select an approved free Gemini model.")
         try:
             verified = datetime.fromisoformat(os.environ["STORY_GEMINI_FREE_VERIFIED_UNTIL"])
             now = time.time()
@@ -215,6 +221,6 @@ class HostedPilot:
                 raise ValueError
             return cls(projects, openrouter_key=os.environ["OPENROUTER_API_KEY"],
                        gemini_free_key=os.environ["STORY_GEMINI_FREE_API_KEY"],
-                       gemini_verified_until=verified.timestamp())
+                       gemini_verified_until=verified.timestamp(), gemini_model=model)
         except (KeyError, ValueError, OverflowError) as error:
             raise ValueError("Hosted startup requires both keys and a timezone-aware billing-disabled Gemini verification.") from error
