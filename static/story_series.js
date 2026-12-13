@@ -17,6 +17,13 @@
   let evidenceLabels = new Map();
   let outlineDirty = false;
 
+  class RequestError extends Error {
+    constructor(response, message) {
+      super(message || `Request failed (${response.status}).`);
+      this.status = response.status;
+    }
+  }
+
   async function request(url, body, method = "POST") {
     const options = { method };
     if (body !== undefined) {
@@ -28,7 +35,7 @@
     if (!response.ok) {
       const details = result.detail;
       const message = Array.isArray(details) ? details.map(item => item.msg).join(" ") : details;
-      throw new Error(message || `Request failed (${response.status}).`);
+      throw new RequestError(response, message);
     }
     return result;
   }
@@ -51,7 +58,8 @@
       output.textContent = result.retry_at
         ? `Retry scheduled for ${new Date(result.retry_at * 1000).toLocaleString()}.`
         : (result.status === "queued" ? "Draft queued." : "Generating draft.");
-      const delay = result.retry_at ? Math.max(3000, result.retry_at * 1000 - Date.now()) : 4000;
+      const delay = result.retry_at ? Math.max(3000, result.retry_at * 1000 - Date.now())
+        : (result.status === "queued" ? 15000 : 4000);
       setTimeout(() => refreshHostedRun(form, key), Math.min(delay, 60000));
       return;
     }
@@ -72,7 +80,14 @@
       const result = await request(`${series}/generation-runs/${encodeURIComponent(key)}`, undefined, "GET");
       showHostedRun(form, key, result);
     } catch (error) {
-      form.closest("section").querySelector("[data-hosted-status]").textContent = error.message;
+      const output = form.closest("section").querySelector("[data-hosted-status]");
+      if (error instanceof RequestError && error.status < 500 && error.status !== 429) {
+        if (error.status === 404) sessionStorage.removeItem(hostedRunKey(form));
+        output.textContent = error.message;
+        return;
+      }
+      output.textContent = "Connection interrupted. Checking the saved run again shortly.";
+      setTimeout(() => refreshHostedRun(form, key), 15000);
     }
   }
 
